@@ -1,0 +1,26 @@
+import express from "express";
+import {
+  createTransaction,
+  deleteTransaction,
+  updateTransaction,
+  getTransactionById,
+  getSummaryByUserId,
+  getTransactionsByUserId,
+  getTransactionsByFestival,
+  getFestivalSummary,
+  exportTransactionsPdf,
+} from "../controllers/transactionsController.js";
+
+const router = express.Router();
+
+router.post("/", createTransaction);
+router.get("/summary/:userId", getSummaryByUserId);
+router.get("/festival-summary/:festival/:userId", getFestivalSummary);
+router.get("/festival/:festival/:userId", getTransactionsByFestival);
+router.get("/detail/:id", getTransactionById);
+router.put("/:id", updateTransaction);
+router.get("/:userId/export/pdf", exportTransactionsPdf);
+router.get("/:userId", getTransactionsByUserId);
+router.delete("/:id", deleteTransaction);
+
+export default router;

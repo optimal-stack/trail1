@@ -1,0 +1,124 @@
+import { View, Text, TouchableOpacity } from "react-native";
+import { styles } from "../assets/styles/home.styles";
+import { COLORS } from "../constants/colors";
+import { useTranslation } from "react-i18next";
+import { Ionicons } from "@expo/vector-icons";
+
+export const BalanceCard = ({ summary, onSetBudget }) => {
+  const { t } = useTranslation();
+  const monthlyBudget = summary.monthly_budget || 0;
+  const monthlySpending = summary.monthly_spending || 0;
+  const remainingBudget = monthlyBudget - monthlySpending;
+  const isOverBudget = summary.is_over_budget || false;
+
+  return (
+    <View style={styles.balanceCard}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <Text style={styles.balanceTitle}>{t("totalBalance")}</Text>
+        <TouchableOpacity
+          onPress={onSetBudget}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 12,
+            backgroundColor: COLORS.background,
+          }}
+        >
+          <Ionicons name="wallet-outline" size={16} color={COLORS.primary} />
+          <Text style={{ marginLeft: 6, fontSize: 12, color: COLORS.primary, fontWeight: "600" }}>
+            {t("budget") || "Budget"}
+          </Text>
+        </TouchableOpacity>
+      </View>
+      <Text style={styles.balanceAmount}>Rs {parseFloat(summary.balance).toFixed(2)}</Text>
+      <View style={styles.balanceStats}>
+        <View style={styles.balanceStatItem}>
+          <Text style={styles.balanceStatLabel}>{t("income")}</Text>
+          <Text style={[styles.balanceStatAmount, { color: COLORS.income }]}>
+            +Rs {parseFloat(summary.income).toFixed(2)}
+          </Text>
+        </View>
+        <View style={styles.statDivider} />
+        <View style={styles.balanceStatItem}>
+          <Text style={styles.balanceStatLabel}>{t("expense")}</Text>
+          <Text style={[styles.balanceStatAmount, { color: COLORS.expense }]}>
+            -Rs {Math.abs(parseFloat(summary.expenses)).toFixed(2)}
+          </Text>
+        </View>
+      </View>
+      {monthlyBudget > 0 && (
+        <View
+          style={{
+            marginTop: 16,
+            paddingTop: 16,
+            borderTopWidth: 1,
+            borderTopColor: COLORS.border,
+          }}
+        >
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
+            <Text style={{ fontSize: 14, color: COLORS.textLight }}>
+              {t("monthlyBudget") || "Monthly Budget"}
+            </Text>
+            <Text style={{ fontSize: 14, fontWeight: "600", color: COLORS.text }}>
+              Rs {monthlyBudget.toFixed(2)}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
+            <Text style={{ fontSize: 14, color: COLORS.textLight }}>
+              {t("spent") || "Spent"}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                fontWeight: "600",
+                color: isOverBudget ? COLORS.expense : COLORS.text,
+              }}
+            >
+              Rs {monthlySpending.toFixed(2)}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 14, color: COLORS.textLight }}>
+              {t("remaining") || "Remaining"}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                fontWeight: "600",
+                color: isOverBudget ? COLORS.expense : remainingBudget >= 0 ? COLORS.income : COLORS.expense,
+              }}
+            >
+              Rs {remainingBudget.toFixed(2)}
+            </Text>
+          </View>
+          {isOverBudget && (
+            <View
+              style={{
+                marginTop: 12,
+                padding: 10,
+                backgroundColor: "#FEE2E2",
+                borderRadius: 8,
+                flexDirection: "row",
+                alignItems: "center",
+              }}
+            >
+              <Ionicons name="warning" size={18} color={COLORS.expense} />
+              <Text
+                style={{
+                  marginLeft: 8,
+                  fontSize: 12,
+                  color: COLORS.expense,
+                  fontWeight: "600",
+                }}
+              >
+                {t("overBudget") || "You've exceeded your monthly budget!"}
+              </Text>
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+};
