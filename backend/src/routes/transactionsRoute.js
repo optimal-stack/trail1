@@ -1,6 +1,7 @@
 import express from "express";
 import {
   createTransaction,
+  createTransactionsBulk,
   deleteTransaction,
   updateTransaction,
   getTransactionById,
@@ -15,6 +16,7 @@ import {
 const router = express.Router();
 
 router.post("/", createTransaction);
+router.post("/bulk", createTransactionsBulk);
 router.get("/summary/:userId", getSummaryByUserId);
 router.get("/festival-summary/:festival/:userId", getFestivalSummary);
 router.get("/festival/:festival/:userId", getTransactionsByFestival);
