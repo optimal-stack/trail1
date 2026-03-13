@@ -38,6 +38,13 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "ae48533c-178a-493a-b43f-0579bc873817"
+      }
+    },
+    "owner": "princerajparmar39"
   }
 }

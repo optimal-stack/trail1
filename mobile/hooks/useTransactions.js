@@ -1,11 +1,14 @@
 // react custom hook file
 
-import { useCallback, useState } from "react";
-import { Alert, Linking, LayoutAnimation, Platform, UIManager } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Linking,
+  LayoutAnimation,
+  Platform,
+  UIManager,
+} from "react-native";
 import { API_URL } from "../constants/api";
-
-// const API_URL = "https://wallet-api-cxqp.onrender.com/api";
-// const API_URL = "http://localhost:5001/api";
 
 export const useTransactions = (userId, userEmail) => {
   const [transactions, setTransactions] = useState([]);
@@ -21,10 +24,17 @@ export const useTransactions = (userId, userEmail) => {
   });
   const [isLoading, setIsLoading] = useState(true);
 
-  // Enable LayoutAnimation on Android
-  if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
-    UIManager.setLayoutAnimationEnabledExperimental(true);
-  }
+  // Enable LayoutAnimation only on older Android architecture.
+  useEffect(() => {
+    const isOldArchitecture = !global.nativeFabricUIManager;
+    if (
+      Platform.OS === "android" &&
+      isOldArchitecture &&
+      UIManager.setLayoutAnimationEnabledExperimental
+    ) {
+      UIManager.setLayoutAnimationEnabledExperimental(true);
+    }
+  }, []);
 
   const animateNext = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -44,7 +54,7 @@ export const useTransactions = (userId, userEmail) => {
       if (!response.ok) {
         const errorText = await response.text();
         throw new Error(
-          `Failed to fetch transactions: ${response.status} ${errorText}`
+          `Failed to fetch transactions: ${response.status} ${errorText}`,
         );
       }
       const data = await response.json();
@@ -53,20 +63,20 @@ export const useTransactions = (userId, userEmail) => {
     } catch (error) {
       if (error.name === "AbortError") {
         console.error(
-          "Error fetching transactions: Request timeout - Server may not be running"
+          "Error fetching transactions: Request timeout - Server may not be running",
         );
         Alert.alert(
           "Connection Timeout",
-          "Unable to connect to the server. Please check:\n\n1. Backend server is running\n2. Correct IP address in mobile/constants/api.js\n3. Both devices are on the same network"
+          "Unable to connect to the server. Please check:\n\n1. Backend server is running\n2. Correct IP address in mobile/constants/api.js\n3. Both devices are on the same network",
         );
       } else if (error.message?.includes("Network request failed")) {
         console.error(
           "Error fetching transactions: Cannot connect to server. Make sure the backend server is running on",
-          API_URL
+          API_URL,
         );
         Alert.alert(
           "Connection Failed",
-          `Cannot connect to server at ${API_URL}\n\nPlease verify:\n1. Backend server is running\n2. IP address is correct\n3. Firewall is not blocking the connection`
+          `Cannot connect to server at ${API_URL}\n\nPlease verify:\n1. Backend server is running\n2. IP address is correct\n3. Firewall is not blocking the connection`,
         );
       } else {
         console.error("Error fetching transactions:", error);
@@ -83,14 +93,14 @@ export const useTransactions = (userId, userEmail) => {
         `${API_URL}/transactions/summary/${userId}`,
         {
           signal: controller.signal,
-        }
+        },
       );
       clearTimeout(timeoutId);
 
       if (!response.ok) {
         const errorText = await response.text();
         throw new Error(
-          `Failed to fetch summary: ${response.status} ${errorText}`
+          `Failed to fetch summary: ${response.status} ${errorText}`,
         );
       }
       const data = await response.json();
@@ -98,13 +108,13 @@ export const useTransactions = (userId, userEmail) => {
     } catch (error) {
       if (error.name === "AbortError") {
         console.error(
-          "Error fetching summary: Request timeout - Server may not be running"
+          "Error fetching summary: Request timeout - Server may not be running",
         );
         // Don't show alert for summary timeout to avoid duplicate alerts
       } else if (error.message?.includes("Network request failed")) {
         console.error(
           "Error fetching summary: Cannot connect to server. Make sure the backend server is running on",
-          API_URL
+          API_URL,
         );
         // Don't show alert for summary network error to avoid duplicate alerts
       } else {
@@ -113,22 +123,25 @@ export const useTransactions = (userId, userEmail) => {
     }
   }, [userId]);
 
-  const loadData = useCallback(async (options = {}) => {
-    if (!userId) return;
+  const loadData = useCallback(
+    async (options = {}) => {
+      if (!userId) return;
 
-    // Only show the full-screen loader on the very first load.
-    const showLoader = options.showLoader ?? !hasLoadedOnce;
-    if (showLoader) setIsLoading(true);
-    try {
-      // can be run in parallel
-      await Promise.all([fetchTransactions(), fetchSummary()]);
-    } catch (error) {
-      console.error("Error loading data:", error);
-    } finally {
-      setHasLoadedOnce(true);
-      if (showLoader) setIsLoading(false);
-    }
-  }, [fetchTransactions, fetchSummary, userId, hasLoadedOnce]);
+      // Only show the full-screen loader on the very first load.
+      const showLoader = options.showLoader ?? !hasLoadedOnce;
+      if (showLoader) setIsLoading(true);
+      try {
+        // can be run in parallel
+        await Promise.all([fetchTransactions(), fetchSummary()]);
+      } catch (error) {
+        console.error("Error loading data:", error);
+      } finally {
+        setHasLoadedOnce(true);
+        if (showLoader) setIsLoading(false);
+      }
+    },
+    [fetchTransactions, fetchSummary, userId, hasLoadedOnce],
+  );
 
   const deleteTransaction = async (id) => {
     try {
@@ -161,14 +174,17 @@ export const useTransactions = (userId, userEmail) => {
       if (!response.ok) {
         const errorText = await response.text();
         throw new Error(
-          `Failed to delete all transactions: ${response.status} ${errorText}`
+          `Failed to delete all transactions: ${response.status} ${errorText}`,
         );
       }
 
       loadData({ showLoader: false });
     } catch (error) {
       console.error("Error deleting all transactions:", error);
-      Alert.alert("Error", error.message || "Failed to delete all transactions");
+      Alert.alert(
+        "Error",
+        error.message || "Failed to delete all transactions",
+      );
       loadData({ showLoader: false });
     }
   };
@@ -200,7 +216,7 @@ export const useTransactions = (userId, userEmail) => {
       ) {
         Alert.alert(
           "Export Failed",
-          "Unable to connect to server for PDF export.\n\nPlease check:\n1. Backend server is running\n2. Network connection is stable\n3. Try again later"
+          "Unable to connect to server for PDF export.\n\nPlease check:\n1. Backend server is running\n2. Network connection is stable\n3. Try again later",
         );
       } else {
         Alert.alert("Error", "Unable to export PDF. Please try again.");
@@ -218,4 +234,3 @@ export const useTransactions = (userId, userEmail) => {
     deleteAllTransactions,
   };
 };
- 

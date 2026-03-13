@@ -10,9 +10,17 @@
 //
 // The server runs on port 5003 by default (check your backend .env file for PORT).
 // Update the IP address below with your current IP:
-const LOCAL_API_URL = "http://192.168.0.103:5003/api";
+const LOCAL_API_URL = "https://money-map-84sq.onrender.com/api";
 
-export const API_URL = process.env.EXPO_PUBLIC_API_URL || LOCAL_API_URL;
+const normalizeApiUrl = (rawUrl) => {
+  const cleaned = (rawUrl || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return LOCAL_API_URL;
+  return cleaned.endsWith("/api") ? cleaned : `${cleaned}/api`;
+};
+
+export const API_URL = normalizeApiUrl(
+  process.env.EXPO_PUBLIC_API_URL || LOCAL_API_URL,
+);
 
 // Troubleshooting:
 // 1. Make sure the backend server is running (cd backend && npm start)
