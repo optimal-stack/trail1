@@ -1,15 +1,17 @@
 import { useSignIn } from "@clerk/clerk-expo";
 import { Link, useRouter } from "expo-router";
 import { Text, TextInput, TouchableOpacity, View, Image } from "react-native";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
-import { styles } from "../../assets/styles/auth.styles";
+import { createStyles } from "../../assets/styles/auth.styles";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS } from "../../constants/colors";
+import { useTheme } from "../../context/ThemeContext";
 
 export default function Page() {
   const { signIn, setActive, isLoaded } = useSignIn();
   const router = useRouter();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [emailAddress, setEmailAddress] = useState("");
   const [password, setPassword] = useState("");
@@ -60,10 +62,10 @@ export default function Page() {
 
         {error ? (
           <View style={styles.errorBox}>
-            <Ionicons name="alert-circle" size={20} color={COLORS.expense} />
+            <Ionicons name="alert-circle" size={20} color={colors.expense} />
             <Text style={styles.errorText}>{error}</Text>
             <TouchableOpacity onPress={() => setError("")}>
-              <Ionicons name="close" size={22} color={COLORS.textLight} />
+              <Ionicons name="close" size={22} color={colors.textLight} />
             </TouchableOpacity>
           </View>
         ) : null}
@@ -73,7 +75,7 @@ export default function Page() {
           autoCapitalize="none"
           value={emailAddress}
           placeholder="Enter email"
-          placeholderTextColor="#9A8478"
+          placeholderTextColor={colors.textLight}
           onChangeText={(emailAddress) => setEmailAddress(emailAddress)}
         />
 
@@ -82,7 +84,7 @@ export default function Page() {
             style={[styles.passwordInput, error && styles.errorInput]}
             value={password}
             placeholder="Enter password"
-            placeholderTextColor="#9A8478"
+            placeholderTextColor={colors.textLight}
             secureTextEntry={!showPassword}
             onChangeText={(password) => setPassword(password)}
           />
@@ -91,7 +93,7 @@ export default function Page() {
             style={styles.passwordToggle}
             onPress={() => setShowPassword((prev) => !prev)}
           >
-            <Ionicons name={showPassword ? "eye-off" : "eye"} size={24} color={COLORS.textLight} />
+            <Ionicons name={showPassword ? "eye-off" : "eye"} size={24} color={colors.textLight} />
           </TouchableOpacity>
         </View>
 

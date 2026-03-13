@@ -166,6 +166,24 @@ export async function deleteTransaction(req, res) {
   }
 }
 
+export async function deleteAllTransactionsByUserId(req, res) {
+  try {
+    const { userId } = req.params;
+
+    const result = await sql`
+      DELETE FROM transactions WHERE user_id = ${userId} RETURNING id
+    `;
+
+    res.status(200).json({
+      message: "All transactions deleted successfully",
+      deletedCount: result.length,
+    });
+  } catch (error) {
+    console.log("Error deleting all transactions for user", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+}
+
 export async function getSummaryByUserId(req, res) {
   try {
     const { userId } = req.params;
@@ -190,13 +208,13 @@ export async function getSummaryByUserId(req, res) {
     const currentMonth = now.getMonth() + 1;
     const startDate = `${currentYear}-${String(currentMonth).padStart(
       2,
-      "0"
+      "0",
     )}-01`;
     // Get last day of the month
     const lastDay = new Date(currentYear, currentMonth, 0).getDate();
     const endDate = `${currentYear}-${String(currentMonth).padStart(
       2,
-      "0"
+      "0",
     )}-${String(lastDay).padStart(2, "0")}`;
 
     const monthlySpendingResult = await sql`
@@ -257,21 +275,29 @@ export async function exportTransactionsPdf(req, res) {
         .json({ message: "No transactions found to export" });
     }
 
-    const filename = `transactions_${userId}_${Date.now()}.pdf`;
+    const now = new Date();
+    const filename = `moneymap-transactions-${formatFileDate(now)}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
 
     const doc = new PDFDocument({ margin: 40, size: "A4" });
     doc.pipe(res);
 
-    doc.fontSize(20).text("Recent Transactions", { align: "center" });
-    doc.moveDown(0.5);
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(16)
+      .fillColor("#0F172A")
+      .text("MoneyMap Transactions Report", { align: "left" });
+
+    doc.moveDown(0.25);
+
     doc
       .fontSize(10)
       .fillColor("#444444")
       .text(`Email: ${userEmail}`)
-      .text(`User ID: ${userId}`)
-      .text(`Generated: ${new Date().toISOString()}`);
+      .text(`Generated: ${formatReadableDateTime(now)}`)
+      .text(`Records included: ${transactions.length}`);
+
     doc.moveDown();
     doc.fillColor("#000000");
 
@@ -287,35 +313,41 @@ export async function exportTransactionsPdf(req, res) {
 function drawTransactionTable(doc, transactions) {
   const columnGap = 5;
   const columns = [
-    { key: "id", label: "ID", width: 35, align: "left" },
-    { key: "title", label: "Title", width: 140, align: "left" },
-    { key: "category", label: "Category", width: 65, align: "left" },
-    { key: "amount", label: "Amount", width: 70, align: "right" },
-    { key: "festival", label: "Festival", width: 70, align: "left" },
-    { key: "created_at", label: "Created At", width: 105, align: "left" },
+    { key: "serial", label: "#", width: 32, align: "left" },
+    { key: "title", label: "Title", width: 152, align: "left" },
+    { key: "category", label: "Category", width: 86, align: "left" },
+    { key: "festival", label: "Festival", width: 80, align: "left" },
+    { key: "created_at", label: "Date & Time", width: 88, align: "left" },
+    { key: "amount", label: "Amount", width: 52, align: "right" },
   ];
 
   let y = doc.y;
   drawTableHeader(doc, columns, y, columnGap);
-  y += 22;
+  y += 24;
 
   doc.font("Helvetica").fontSize(10);
 
   transactions.forEach((transaction, index) => {
-    if (y > doc.page.height - doc.page.margins.bottom - 20) {
+    if (y > doc.page.height - doc.page.margins.bottom - 28) {
       doc.addPage();
       y = doc.page.margins.top;
       drawTableHeader(doc, columns, y, columnGap);
-      y += 22;
+      y += 24;
     }
 
-    const rowFill = index % 2 === 0 ? "#F7F7F7" : "#FFFFFF";
+    const rowFill = index % 2 === 0 ? "#F8FAFC" : "#FFFFFF";
     drawRowBackground(doc, y, rowFill);
     doc.fillColor("#000000");
 
     let x = doc.page.margins.left;
     columns.forEach((column, columnIndex) => {
-      const value = formatColumnValue(column.key, transaction);
+      const value = formatColumnValue(column.key, transaction, index);
+      if (column.key === "amount") {
+        const amount = Number(transaction.amount) || 0;
+        doc.fillColor(amount >= 0 ? "#166534" : "#B91C1C");
+      } else {
+        doc.fillColor("#111827");
+      }
       doc.text(value, x + 4, y + 6, {
         width: column.width - 8,
         align: column.align,
@@ -326,15 +358,15 @@ function drawTransactionTable(doc, transactions) {
       }
     });
 
-    y += 24;
+    y += 26;
   });
 }
 
 function drawTableHeader(doc, columns, y, columnGap) {
-  doc.font("Helvetica-Bold").fontSize(11);
+  doc.font("Helvetica-Bold").fontSize(10);
   const xStart = doc.page.margins.left;
   doc
-    .rect(xStart, y, doc.page.width - xStart - doc.page.margins.right, 20)
+    .rect(xStart, y, doc.page.width - xStart - doc.page.margins.right, 22)
     .fill("#0F172A");
   let x = xStart;
   doc.fillColor("#FFFFFF");
@@ -355,11 +387,16 @@ function drawRowBackground(doc, y, color) {
   const xStart = doc.page.margins.left;
   const width = doc.page.width - xStart - doc.page.margins.right;
   doc.save();
-  doc.rect(xStart, y, width, 24).fill(color);
+  doc.rect(xStart, y, width, 26).fill(color);
+  doc.rect(xStart, y, width, 26).strokeColor("#E5E7EB").lineWidth(0.4).stroke();
   doc.restore();
 }
 
-function formatColumnValue(key, transaction) {
+function formatColumnValue(key, transaction, index) {
+  if (key === "serial") {
+    return String(index + 1);
+  }
+
   if (key === "amount") {
     const amount = Number(transaction.amount) || 0;
     return `${amount >= 0 ? "+" : "-"}Rs ${Math.abs(amount).toFixed(2)}`;
@@ -369,8 +406,45 @@ function formatColumnValue(key, transaction) {
     const date = transaction.created_at
       ? new Date(transaction.created_at)
       : new Date();
-    return date.toISOString().replace("T", " ").slice(0, 19);
+    return formatShortDateTime(date);
+  }
+
+  if (key === "festival") {
+    return transaction.festival || "-";
   }
 
   return transaction[key] ?? "-";
+}
+
+function formatReadableDateTime(date) {
+  const formatter = new Intl.DateTimeFormat("en-IN", {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+  return formatter.format(date);
+}
+
+function formatShortDateTime(date) {
+  const formatter = new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return formatter.format(date);
+}
+
+function formatFileDate(date) {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}_${hh}-${min}`;
 }

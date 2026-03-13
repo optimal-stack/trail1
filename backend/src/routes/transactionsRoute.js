@@ -9,6 +9,7 @@ import {
   getTransactionsByFestival,
   getFestivalSummary,
   exportTransactionsPdf,
+  deleteAllTransactionsByUserId,
 } from "../controllers/transactionsController.js";
 
 const router = express.Router();
@@ -21,6 +22,7 @@ router.get("/detail/:id", getTransactionById);
 router.put("/:id", updateTransaction);
 router.get("/:userId/export/pdf", exportTransactionsPdf);
 router.get("/:userId", getTransactionsByUserId);
+router.delete("/user/:userId", deleteAllTransactionsByUserId);
 router.delete("/:id", deleteTransaction);
 
 export default router;

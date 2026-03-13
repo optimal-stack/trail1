@@ -15,11 +15,10 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   PieChart,
   LineChart,
-  BarChart,
 } from "react-native-chart-kit";
 import { useAnalytics } from "../../hooks/useAnalytics";
-import { COLORS } from "../../constants/colors";
-import { styles } from "../../assets/styles/analytics.styles";
+import { createStyles } from "../../assets/styles/analytics.styles";
+import { useTheme } from "../../context/ThemeContext";
 
 // Compute a safe chart width to avoid NaN/negative values used by the chart lib
 const windowDims = Dimensions.get("window");
@@ -33,14 +32,18 @@ const PERIODS = [
   { labelKey: "periodAll", value: "all" },
 ];
 
+const CHART_PALETTE = ["#FF8A65", "#4DB6AC", "#FFD54F", "#81C784", "#64B5F6"];
+
 export default function AnalyticsScreen() {
   const { user } = useUser();
   const router = useRouter();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [selectedPeriod, setSelectedPeriod] = useState("month");
   const [refreshing, setRefreshing] = useState(false);
   const { t } = useTranslation();
 
-  const { analytics, isLoading, fetchAnalytics } = useAnalytics(user?.id);
+  const { analytics, isLoading, error, fetchAnalytics } = useAnalytics(user?.id);
 
   useEffect(() => {
     if (user?.id) {
@@ -54,113 +57,149 @@ export default function AnalyticsScreen() {
     setRefreshing(false);
   };
 
-  const formatCurrency = (amount) => {
-    return `Rs ${Math.abs(amount).toFixed(2)}`;
+  const toNumber = (value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
   };
 
-  const formatPercentage = (value, total) => {
-    if (total === 0) return "0%";
-    return `${((Math.abs(value) / total) * 100).toFixed(1)}%`;
+  const formatCurrency = (amount) => `Rs ${Math.abs(toNumber(amount)).toFixed(2)}`;
+
+  const formatPercent = (value) => `${toNumber(value).toFixed(1)}%`;
+
+  const periodLabel = (value) => {
+    if (value === "week") return t("periodWeek") || "Week";
+    if (value === "month") return t("periodMonth") || "Month";
+    if (value === "year") return t("periodYear") || "Year";
+    return t("periodAll") || "All";
   };
 
-  // Chart data preparation
-  const chartData = useMemo(() => {
+  const formatTrendLabel = (dateValue) => {
+    const date = new Date(dateValue);
+    if (selectedPeriod === "year") {
+      return date.toLocaleString("en-US", { month: "short" });
+    }
+    return `${date.getMonth() + 1}/${date.getDate()}`;
+  };
+
+  const analyticsView = useMemo(() => {
     if (!analytics) return null;
 
-    const toNumber = (v) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : 0;
-    };
+    const summaryIncome = toNumber(analytics.summary?.total_income);
+    const summaryExpenses = toNumber(analytics.summary?.total_expenses);
+    const netBalance = summaryIncome - summaryExpenses;
+    const rawCategories = analytics.category_breakdown || [];
+    const categories = rawCategories
+      .map((item) => ({
+        category: item.category,
+        amount: toNumber(item.total_spent),
+        transactionCount: toNumber(item.transaction_count),
+      }))
+      .filter((item) => item.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
 
-    // Pie chart data for categories (react-native-chart-kit expects `population` by default)
-    const pieRaw = analytics.category_breakdown?.slice(0, 6).map((item, index) => {
-      const colors = [
-        COLORS.expense,
-        "#FF6B6B",
-        "#4ECDC4",
-        "#FFE66D",
-        "#95E1D3",
-        "#F38181",
-        "#AA96DA",
-      ];
-      return {
-        name: item.category,
-        population: Math.abs(toNumber(item.total_spent)),
-        color: colors[index % colors.length],
-        legendFontColor: COLORS.text,
-        legendFontSize: 12,
-      };
-    }) || [];
+    const topCategory = categories[0] || null;
+    const top3Spend = categories.slice(0, 3).reduce((sum, item) => sum + item.amount, 0);
+    const top3Share = summaryExpenses > 0 ? (top3Spend / summaryExpenses) * 100 : 0;
 
-    // Filter out zeros and invalid values to prevent NaN in pie path calculations
-    const pieData = pieRaw.filter((p) => Number.isFinite(p.population) && p.population > 0);
-    const pieTotal = pieData.reduce((sum, p) => sum + p.population, 0);
+    const trends = analytics.trends || [];
+    const trendLimit = selectedPeriod === "year" ? 12 : selectedPeriod === "week" ? 7 : 8;
+    const trendSlice = trends.slice(-trendLimit);
+    const trendLabels = trendSlice.map((point) => formatTrendLabel(point.date));
+    const incomeData = trendSlice.map((point) => toNumber(point.income));
+    const expenseData = trendSlice.map((point) => toNumber(point.expenses));
 
-    // Line chart data for trends
-    const trendLabels = analytics.trends?.slice(-7).map((trend) => {
-      const date = new Date(trend.date);
-      return `${date.getMonth() + 1}/${date.getDate()}`;
-    }) || [];
-    
-    const incomeData = (analytics.trends?.slice(-7).map((t) => toNumber(t.income)) || []).map(
-      (n) => (Number.isFinite(n) ? n : 0)
-    );
-    const expenseData = (analytics.trends?.slice(-7).map((t) => toNumber(t.expenses)) || []).map(
-      (n) => (Number.isFinite(n) ? n : 0)
-    );
+    const activeDays = trendSlice.filter(
+      (point) => toNumber(point.income) > 0 || toNumber(point.expenses) > 0
+    ).length;
+    const avgDailyExpense = summaryExpenses > 0 ? summaryExpenses / Math.max(activeDays, 1) : 0;
+    const savingsRate = summaryIncome > 0 ? (netBalance / summaryIncome) * 100 : 0;
+    const burnRate = summaryIncome > 0 ? (summaryExpenses / summaryIncome) * 100 : 0;
+    const maxTrendValue = Math.max(0, ...incomeData, ...expenseData);
 
-    // Bar chart data for income vs expenses
-    const barData = {
-      labels: trendLabels,
-      datasets: [
-        {
-          data: incomeData,
-        },
-        {
-          data: expenseData,
-        },
-      ],
-    };
+    const pieData = categories.slice(0, 5).map((item, index) => ({
+      name: item.category,
+      population: item.amount,
+      color: CHART_PALETTE[index % CHART_PALETTE.length],
+      legendFontColor: colors.text,
+      legendFontSize: 11,
+    }));
+
+    const periodSummary =
+      selectedPeriod === "week"
+        ? "Last 7 days"
+        : selectedPeriod === "month"
+        ? "Last 30 days"
+        : selectedPeriod === "year"
+        ? "Last 12 months"
+        : "All recorded history";
+
+    const insightText =
+      topCategory && summaryExpenses > 0
+        ? `${topCategory.category} is your biggest expense bucket at ${formatPercent(
+            (topCategory.amount / summaryExpenses) * 100
+          )}.`
+        : "Add a few expense transactions to unlock personalized insights.";
+
+    const secondaryInsight =
+      summaryIncome > 0
+        ? `You are spending ${formatPercent(burnRate)} of your income in this period.`
+        : "No income recorded in this period, so burn rate is unavailable.";
 
     return {
+      summaryIncome,
+      summaryExpenses,
+      netBalance,
+      categories,
+      topCategory,
+      top3Share,
+      activeDays,
+      avgDailyExpense,
+      savingsRate,
+      burnRate,
       pieData,
-      pieTotal,
       trendLabels,
       incomeData,
       expenseData,
-      barData,
+      maxTrendValue,
+      periodSummary,
+      insightText,
+      secondaryInsight,
     };
-  }, [analytics]);
+  }, [analytics, colors.text, selectedPeriod, t]);
 
   const chartConfig = {
-    backgroundColor: COLORS.card,
-    backgroundGradientFrom: COLORS.card,
-    backgroundGradientTo: COLORS.card,
+    backgroundColor: colors.card,
+    backgroundGradientFrom: colors.card,
+    backgroundGradientTo: colors.card,
     decimalPlaces: 0,
-    color: (opacity = 1) => COLORS.text,
-    labelColor: (opacity = 1) => COLORS.text,
+    color: (opacity = 1) => colors.text,
+    labelColor: (opacity = 1) => colors.text,
     style: {
       borderRadius: 16,
     },
     propsForDots: {
       r: "4",
       strokeWidth: "2",
-      stroke: COLORS.primary,
+      stroke: colors.primary,
     },
   };
+
+  const showEmpty =
+    !analyticsView ||
+    (analyticsView.summaryIncome === 0 && analyticsView.summaryExpenses === 0);
 
   if (isLoading && !refreshing) {
     return (
       <View style={styles.container}>
         <View style={styles.header}>
           <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color={COLORS.text} />
+            <Ionicons name="arrow-back" size={24} color={colors.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>{t("analyticsTitle")}</Text>
           <View style={{ width: 24 }} />
         </View>
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
+          <ActivityIndicator size="large" color={colors.primary} />
         </View>
       </View>
     );
@@ -171,9 +210,12 @@ export default function AnalyticsScreen() {
       {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color={COLORS.text} />
+          <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{t("analyticsTitle")}</Text>
+        <View style={styles.headerTitleWrap}>
+          <Text style={styles.headerTitle}>{t("analyticsTitle")}</Text>
+          <Text style={styles.headerSubtitle}>{periodLabel(selectedPeriod)} overview</Text>
+        </View>
         <View style={{ width: 24 }} />
       </View>
 
@@ -205,53 +247,118 @@ export default function AnalyticsScreen() {
           ))}
         </View>
 
-        {analytics ? (
+        {error ? (
+          <View style={styles.errorCard}>
+            <Ionicons name="alert-circle" size={20} color={colors.expense} />
+            <Text style={styles.errorText}>Unable to load analytics: {error}</Text>
+            <TouchableOpacity onPress={onRefresh} style={styles.retryButton}>
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : showEmpty ? (
+          <View style={styles.emptyContainer}>
+            <Ionicons name="analytics-outline" size={64} color={colors.textLight} />
+            <Text style={styles.emptyText}>{t("noAnalyticsData") || "No analytics data yet"}</Text>
+          </View>
+        ) : (
           <>
-            {/* Summary Cards */}
-            <View style={styles.summaryContainer}>
-              <View style={styles.summaryCard}>
-                <Text style={styles.summaryLabel}>{t("totalIncome")}</Text>
-                <Text style={[styles.summaryValue, { color: COLORS.income }]}>
-                  {formatCurrency(analytics.summary.total_income)}
-                </Text>
+            <View style={styles.pulseCard}>
+              <View style={styles.pulseHeader}>
+                <Text style={styles.pulseTitle}>Spending Pulse</Text>
+                <Text style={styles.pulseSubtitle}>{analyticsView.periodSummary}</Text>
               </View>
-              <View style={styles.summaryCard}>
-                <Text style={styles.summaryLabel}>{t("totalExpenses")}</Text>
-                <Text style={[styles.summaryValue, { color: COLORS.expense }]}>
-                  {formatCurrency(analytics.summary.total_expenses)}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.netBalanceCard}>
-              <Text style={styles.netBalanceLabel}>{t("netBalance")}</Text>
               <Text
                 style={[
-                  styles.netBalanceValue,
-                  {
-                    color:
-                      analytics.summary.net_balance >= 0 ? COLORS.income : COLORS.expense,
-                  },
+                  styles.pulseBalance,
+                  { color: analyticsView.netBalance >= 0 ? colors.income : colors.expense },
                 ]}
               >
-                {formatCurrency(analytics.summary.net_balance)}
+                {analyticsView.netBalance >= 0 ? "+" : "-"}
+                {formatCurrency(analyticsView.netBalance)}
+              </Text>
+              <Text style={styles.pulseHint}>
+                Net balance after expenses for selected period
               </Text>
             </View>
 
-            {/* Category Pie Chart */}
-            {chartData && chartData.pieData.length > 0 && chartData.pieTotal > 0 && (
+            <View style={styles.metricsGrid}>
+              <View style={styles.metricCard}>
+                <Text style={styles.metricLabel}>{t("totalIncome")}</Text>
+                <Text style={[styles.metricValue, { color: colors.income }]}>
+                  {formatCurrency(analyticsView.summaryIncome)}
+                </Text>
+              </View>
+              <View style={styles.metricCard}>
+                <Text style={styles.metricLabel}>{t("totalExpenses")}</Text>
+                <Text style={[styles.metricValue, { color: colors.expense }]}>
+                  {formatCurrency(analyticsView.summaryExpenses)}
+                </Text>
+              </View>
+              <View style={styles.metricCard}>
+                <Text style={styles.metricLabel}>Avg daily spend</Text>
+                <Text style={styles.metricValue}>{formatCurrency(analyticsView.avgDailyExpense)}</Text>
+              </View>
+              <View style={styles.metricCard}>
+                <Text style={styles.metricLabel}>Savings rate</Text>
+                <Text
+                  style={[
+                    styles.metricValue,
+                    { color: analyticsView.savingsRate >= 0 ? colors.income : colors.expense },
+                  ]}
+                >
+                  {formatPercent(analyticsView.savingsRate)}
+                </Text>
+              </View>
+            </View>
+
+            {analyticsView.trendLabels.length > 0 && (
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>
-                  <Ionicons name="pie-chart" size={18} color={COLORS.text} /> {t("spendingByCategory")}
+                  <Ionicons name="trending-up" size={18} color={colors.text} /> {t("spendingTrends") || "Spending trends"}
+                </Text>
+                <View style={styles.chartContainer}>
+                  <LineChart
+                    data={{
+                      labels: analyticsView.trendLabels,
+                      datasets: [
+                        {
+                          data: analyticsView.incomeData,
+                          color: () => colors.income,
+                          strokeWidth: 2,
+                        },
+                        {
+                          data: analyticsView.expenseData,
+                          color: () => colors.expense,
+                          strokeWidth: 2,
+                        },
+                      ],
+                      legend: [t("income") || "Income", t("expense") || "Expense"],
+                    }}
+                    width={chartWidth}
+                    height={220}
+                    chartConfig={chartConfig}
+                    bezier
+                    style={styles.chart}
+                    withInnerLines={false}
+                    withVerticalLines={false}
+                    withShadow={false}
+                  />
+                </View>
+              </View>
+            )}
+
+            {analyticsView.pieData.length > 0 && (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>
+                  <Ionicons name="pie-chart" size={18} color={colors.text} /> {t("spendingByCategory") || "Spending by category"}
                 </Text>
                 <View style={styles.chartContainer}>
                   <PieChart
-                    data={chartData.pieData}
+                    data={analyticsView.pieData}
                     width={chartWidth}
                     height={220}
                     chartConfig={{
                       ...chartConfig,
-                      // Hide numeric labels drawn on slices so only legend shows names
                       color: () => "transparent",
                     }}
                     accessor="population"
@@ -263,68 +370,41 @@ export default function AnalyticsScreen() {
               </View>
             )}
 
-            {/* Top Categories */}
-            {analytics.top_categories && analytics.top_categories.length > 0 && (
+            {analyticsView.categories.length > 0 && (
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>
-                  <Ionicons name="pricetag" size={18} color={COLORS.text} /> {t("topCategories")}
-                </Text>
-                <View style={styles.categoriesList}>
-                  {analytics.top_categories.map((category, index) => {
-                    const percentage = formatPercentage(
-                      category.total_spent,
-                      analytics.summary.total_expenses
-                    );
-                    return (
-                      <View key={index} style={styles.categoryItem}>
-                        <View style={styles.categoryInfo}>
-                          <Text style={styles.categoryName}>{category.category}</Text>
-                          <Text style={styles.categoryPercentage}>{percentage}</Text>
-                        </View>
-                        <Text style={styles.categoryAmount}>
-                          {formatCurrency(category.total_spent)}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-            )}
-
-            {/* Category Breakdown */}
-            {analytics.category_breakdown && analytics.category_breakdown.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>
-                  <Ionicons name="pie-chart" size={18} color={COLORS.text} /> {t("categoryBreakdown")}
+                  <Ionicons name="pricetag" size={18} color={colors.text} /> {t("categoryBreakdown") || "Category breakdown"}
                 </Text>
                 <View style={styles.breakdownList}>
-                  {analytics.category_breakdown.map((item, index) => {
-                    const percentage = formatPercentage(
-                      item.total_spent,
-                      analytics.summary.total_expenses
-                    );
-                    const barWidth = `${(Math.abs(item.total_spent) / analytics.summary.total_expenses) * 100}%`;
+                  {analyticsView.categories.map((item, index) => {
+                    const categoryShare =
+                      analyticsView.summaryExpenses > 0
+                        ? (item.amount / analyticsView.summaryExpenses) * 100
+                        : 0;
                     return (
                       <View key={index} style={styles.breakdownItem}>
                         <View style={styles.breakdownHeader}>
-                          <Text style={styles.breakdownCategory}>{item.category}</Text>
+                          <Text style={styles.breakdownCategory}>#{index + 1} {item.category}</Text>
                           <Text style={styles.breakdownAmount}>
-                            {formatCurrency(item.total_spent)}
+                            {formatCurrency(item.amount)}
                           </Text>
                         </View>
                         <View style={styles.barContainer}>
                           <View
                             style={[
                               styles.bar,
-                              { width: barWidth, backgroundColor: COLORS.expense },
+                              {
+                                width: `${Math.min(100, Math.max(categoryShare, 2))}%`,
+                                backgroundColor: CHART_PALETTE[index % CHART_PALETTE.length],
+                              },
                             ]}
                           />
                         </View>
                         <View style={styles.breakdownFooter}>
                           <Text style={styles.breakdownCount}>
-                            {item.transaction_count} transactions
+                            {item.transactionCount} transactions
                           </Text>
-                          <Text style={styles.breakdownPercentage}>{percentage}</Text>
+                          <Text style={styles.breakdownPercentage}>{formatPercent(categoryShare)}</Text>
                         </View>
                       </View>
                     );
@@ -333,67 +413,18 @@ export default function AnalyticsScreen() {
               </View>
             )}
 
-            {/* Income/Expenses bar trends removed as requested */}
-
-            {/* Spending Trends Line Chart */}
-            {chartData && chartData.trendLabels.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>
-                  <Ionicons name="trending-up" size={18} color={COLORS.text} /> {t("spendingTrends")}
-                </Text>
-                <View style={styles.chartContainer}>
-                  <LineChart
-                    data={{
-                      labels: chartData.trendLabels,
-                      datasets: [
-                        {
-                          data: chartData.incomeData,
-                          color: (opacity = 1) => COLORS.income,
-                          strokeWidth: 2,
-                        },
-                        {
-                          data: chartData.expenseData,
-                          color: (opacity = 1) => COLORS.expense,
-                          strokeWidth: 2,
-                        },
-                      ],
-                      legend: [t("income"), t("expense")],
-                    }}
-                    width={chartWidth}
-                    height={220}
-                    chartConfig={{
-                      ...chartConfig,
-                      color: (opacity = 1) => COLORS.text,
-                      labelColor: (opacity = 1) => COLORS.text,
-                      strokeWidth: 2,
-                    }}
-                    bezier
-                    style={styles.chart}
-                    withInnerLines={false}
-                    withOuterLines={true}
-                    withVerticalLines={false}
-                    withHorizontalLines={true}
-                    withDots={true}
-                    withShadow={false}
-                  />
-                </View>
-                
+            <View style={styles.insightCard}>
+              <View style={styles.insightHeader}>
+                <Ionicons name="bulb-outline" size={18} color={colors.primary} />
+                <Text style={styles.insightTitle}>Smart insights</Text>
               </View>
-            )}
-
-            {(!analytics.category_breakdown || analytics.category_breakdown.length === 0) &&
-              (!analytics.trends || analytics.trends.length === 0) && (
-                <View style={styles.emptyContainer}>
-                  <Ionicons name="analytics-outline" size={64} color={COLORS.textLight} />
-                  <Text style={styles.emptyText}>{t("noData")}</Text>
-                </View>
-              )}
+              <Text style={styles.insightText}>{analyticsView.insightText}</Text>
+              <Text style={styles.insightText}>{analyticsView.secondaryInsight}</Text>
+              <Text style={styles.insightText}>
+                Top 3 categories consume {formatPercent(analyticsView.top3Share)} of your total expenses.
+              </Text>
+            </View>
           </>
-        ) : (
-          <View style={styles.emptyContainer}>
-            <Ionicons name="analytics-outline" size={64} color={COLORS.textLight} />
-            <Text style={styles.emptyText}>{t("noAnalyticsData")}</Text>
-          </View>
         )}
       </ScrollView>
     </View>

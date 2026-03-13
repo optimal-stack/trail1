@@ -1,10 +1,11 @@
 import { View, Text, TouchableOpacity } from "react-native";
+import { useMemo } from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { styles } from "../assets/styles/home.styles";
-import { COLORS } from "../constants/colors";
+import { createStyles } from "../assets/styles/home.styles";
+import { useTheme } from "../context/ThemeContext";
 import { formatDate } from "../lib/utils";
+import { Swipeable } from "react-native-gesture-handler";
 
-// Map categories to their respective icons
 const CATEGORY_ICONS = {
   "Food & Drinks": "fast-food",
   Shopping: "cart",
@@ -16,44 +17,95 @@ const CATEGORY_ICONS = {
 };
 
 export const TransactionItem = ({ item, onDelete, onPress }) => {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   const isIncome = parseFloat(item.amount) > 0;
   const statusText = isIncome ? "Credited" : "Debited";
   const iconName = CATEGORY_ICONS[item.category] || "pricetag-outline";
 
   return (
-    <View style={styles.transactionCard} key={item.id}>
-      <TouchableOpacity style={styles.transactionContent} onPress={() => onPress?.(item)}>
-        <View style={styles.categoryIconContainer}>
-          <Ionicons name={iconName} size={22} color={isIncome ? COLORS.income : COLORS.expense} />
-        </View>
-        <View style={styles.transactionLeft}>
-          <Text style={styles.transactionTitle} numberOfLines={1} ellipsizeMode="tail">
-            {item.title}
-          </Text>
-          <Text style={styles.transactionCategory} numberOfLines={1} ellipsizeMode="tail">
-            {item.category}
-          </Text>
-        </View>
-        <View style={styles.transactionStatus}>
-          <Text style={styles.transactionStatusLabel}>Status</Text>
-          <Text
-            style={[styles.transactionStatusValue, { color: isIncome ? COLORS.income : COLORS.expense }]}
+    <View key={item.id} style={styles.transactionCard}>
+      <Swipeable
+        renderRightActions={() => (
+          <TouchableOpacity
+            style={styles.transactionSwipeDelete}
+            onPress={() => onDelete(item.id)}
+            activeOpacity={0.85}
           >
-            {statusText}
-          </Text>
-        </View>
-        <View style={styles.transactionRight}>
-          <Text
-            style={[styles.transactionAmount, { color: isIncome ? COLORS.income : COLORS.expense }]}
-          >
-            {isIncome ? "+" : "-"}Rs {Math.abs(parseFloat(item.amount)).toFixed(2)}
-          </Text>
-          <Text style={styles.transactionDate}>{formatDate(item.created_at)}</Text>
-        </View>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.deleteButton} onPress={() => onDelete(item.id)}>
-        <Ionicons name="trash-outline" size={20} color={COLORS.expense} />
-      </TouchableOpacity>
+            <Ionicons name="trash-outline" size={22} color={colors.white} />
+          </TouchableOpacity>
+        )}
+        friction={1.8}
+        rightThreshold={48}
+        overshootRight={false}
+        onSwipeableOpen={() => onDelete(item.id)}
+      >
+        <TouchableOpacity
+          style={styles.transactionContent}
+          onPress={() => onPress?.(item)}
+          activeOpacity={0.8}
+        >
+          <View style={styles.transactionMain}>
+            <View style={styles.categoryIconContainer}>
+              <Ionicons
+                name={iconName}
+                size={22}
+                color={isIncome ? colors.income : colors.expense}
+              />
+            </View>
+
+            <View style={styles.transactionLeft}>
+              <Text style={styles.transactionTitle} numberOfLines={1} ellipsizeMode="tail">
+                {item.title}
+              </Text>
+              <View style={styles.transactionMetaRow}>
+                <Text
+                  style={styles.transactionCategory}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {item.category}
+                </Text>
+                <View
+                  style={[
+                    styles.transactionStatusPill,
+                    {
+                      backgroundColor: isIncome
+                        ? "rgba(16,185,129,0.12)"
+                        : "rgba(239,68,68,0.12)",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.transactionStatusPillText,
+                      { color: isIncome ? colors.income : colors.expense },
+                    ]}
+                  >
+                    {statusText}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.transactionRight}>
+            <Text
+              style={[
+                styles.transactionAmount,
+                { color: isIncome ? colors.income : colors.expense },
+              ]}
+              numberOfLines={1}
+            >
+              {isIncome ? "+" : "-"}Rs {Math.abs(parseFloat(item.amount)).toFixed(2)}
+            </Text>
+            <Text style={styles.transactionDate} numberOfLines={1}>
+              {formatDate(item.created_at)}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </Swipeable>
     </View>
   );
 };

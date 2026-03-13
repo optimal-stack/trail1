@@ -4,17 +4,22 @@ import {
   Alert,
   TouchableOpacity,
   TextInput,
-  ActivityIndicatorBase,
   ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useUser } from "@clerk/clerk-expo";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { API_URL } from "../../constants/api";
-import { styles } from "../../assets/styles/create.styles";
-import { COLORS } from "../../constants/colors";
+import { createStyles } from "../../assets/styles/create.styles";
 import { Ionicons } from "@expo/vector-icons";
+import { CustomAlert } from "../../components/CustomAlert";
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
+import { useTheme } from "../../context/ThemeContext";
+
+const SPLIT_SUFFIX_REGEX = /\s*\[Split x(\d+) \| Rs ([\d.]+) each\]\s*$/i;
+
+const stripSplitSuffix = (value) => (value || "").replace(SPLIT_SUFFIX_REGEX, "").trim();
 
 const CATEGORIES = [
   { id: "food", name: "Food & Drinks", icon: "fast-food" },
@@ -42,6 +47,8 @@ const CreateScreen = () => {
   const router = useRouter();
   const { user } = useUser();
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
@@ -49,6 +56,29 @@ const CreateScreen = () => {
   const [isExpense, setIsExpense] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedFestival, setSelectedFestival] = useState("None");
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitCount, setSplitCount] = useState("2");
+  const [successVisible, setSuccessVisible] = useState(false);
+
+  const splitCountNumber = useMemo(() => {
+    const parsed = parseInt(splitCount, 10);
+    if (!Number.isFinite(parsed)) return 2;
+    return Math.max(2, Math.min(parsed, 50));
+  }, [splitCount]);
+
+  const splitPerPerson = useMemo(() => {
+    const numericAmount = parseFloat(amount);
+    if (!splitEnabled || !isExpense || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return null;
+    }
+    return (numericAmount / splitCountNumber).toFixed(2);
+  }, [amount, splitEnabled, splitCountNumber, isExpense]);
+
+  useEffect(() => {
+    if (!isExpense) {
+      setSplitEnabled(false);
+    }
+  }, [isExpense]);
 
   const handleCreate = async () => {
     // validations
@@ -60,12 +90,22 @@ const CreateScreen = () => {
 
     if (!selectedCategory) return Alert.alert("Error", "Please select a category");
 
+    if (splitEnabled && isExpense && splitCountNumber < 2) {
+      return Alert.alert("Error", "Split count must be at least 2 people");
+    }
+
     setIsLoading(true);
     try {
       // Format the amount (negative for expenses, positive for income)
       const formattedAmount = isExpense
         ? -Math.abs(parseFloat(amount))
         : Math.abs(parseFloat(amount));
+
+      const baseTitle = stripSplitSuffix(title);
+      const splitMeta =
+        splitEnabled && isExpense && splitPerPerson
+          ? ` [Split x${splitCountNumber} | Rs ${splitPerPerson} each]`
+          : "";
 
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
@@ -74,7 +114,7 @@ const CreateScreen = () => {
         },
         body: JSON.stringify({
           user_id: user.id,
-          title,
+          title: `${baseTitle}${splitMeta}`,
           amount: formattedAmount,
           category: selectedCategory,
           festival: selectedFestival === "None" ? null : selectedFestival,
@@ -87,8 +127,7 @@ const CreateScreen = () => {
         throw new Error(errorData.error || "Failed to create transaction");
       }
 
-      Alert.alert("Success", "Transaction created successfully");
-      router.back();
+      setSuccessVisible(true);
     } catch (error) {
       Alert.alert("Error", error.message || "Failed to create transaction");
       console.error("Error creating transaction:", error);
@@ -102,7 +141,7 @@ const CreateScreen = () => {
       {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color={COLORS.text} />
+          <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{t("newTransaction")}</Text>
         <TouchableOpacity
@@ -111,12 +150,19 @@ const CreateScreen = () => {
           disabled={isLoading}
         >
           <Text style={styles.saveButton}>{isLoading ? "..." : t("save")}</Text>
-          {!isLoading && <Ionicons name="checkmark" size={18} color={COLORS.primary} />}
+          {!isLoading && <Ionicons name="checkmark" size={18} color={colors.primary} />}
         </TouchableOpacity>
       </View>
 
-      <View style={styles.card}>
-        <View style={styles.typeSelector}>
+      <KeyboardAwareScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        enableOnAndroid
+        extraScrollHeight={80}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.card}>
+          <View style={styles.typeSelector}>
           {/* EXPENSE SELECTOR */}
           <TouchableOpacity
             style={[styles.typeButton, isExpense && styles.typeButtonActive]}
@@ -125,7 +171,7 @@ const CreateScreen = () => {
             <Ionicons
               name="arrow-down-circle"
               size={22}
-              color={isExpense ? COLORS.white : COLORS.expense}
+              color={isExpense ? colors.white : colors.expense}
               style={styles.typeIcon}
             />
             <Text style={[styles.typeButtonText, isExpense && styles.typeButtonTextActive]}>
@@ -141,7 +187,7 @@ const CreateScreen = () => {
             <Ionicons
               name="arrow-up-circle"
               size={22}
-              color={!isExpense ? COLORS.white : COLORS.income}
+              color={!isExpense ? colors.white : colors.income}
               style={styles.typeIcon}
             />
             <Text style={[styles.typeButtonText, !isExpense && styles.typeButtonTextActive]}>
@@ -150,101 +196,160 @@ const CreateScreen = () => {
           </TouchableOpacity>
         </View>
 
-        {/* AMOUNT CONTAINER */}
-        <View style={styles.amountContainer}>
+          {/* AMOUNT CONTAINER */}
+          <View style={styles.amountContainer}>
           <Text style={styles.currencySymbol}>Rs</Text>
           <TextInput
             style={styles.amountInput}
             placeholder={t("amountPlaceholder")}
-            placeholderTextColor={COLORS.textLight}
+            placeholderTextColor={colors.textLight}
             value={amount}
             onChangeText={setAmount}
             keyboardType="numeric"
           />
         </View>
 
-        {/* INPUT CONTAINER */}
-        <View style={styles.inputContainer}>
+          {isExpense && (
+            <View style={styles.splitCard}>
+              <View style={styles.splitHeader}>
+                <Text style={styles.splitTitle}>Split bill (like Splitwise)</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.splitToggleButton,
+                    splitEnabled && styles.splitToggleButtonActive,
+                  ]}
+                  onPress={() => setSplitEnabled((prev) => !prev)}
+                >
+                  <Text
+                    style={[
+                      styles.splitToggleButtonText,
+                      splitEnabled && styles.splitToggleButtonTextActive,
+                    ]}
+                  >
+                    {splitEnabled ? "ON" : "OFF"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {splitEnabled && (
+                <>
+                  <View style={styles.splitControls}>
+                    <Text style={styles.splitLabel}>No. of people</Text>
+                    <TextInput
+                      style={styles.splitCountInput}
+                      keyboardType="number-pad"
+                      value={splitCount}
+                      onChangeText={(value) => setSplitCount(value.replace(/[^0-9]/g, ""))}
+                      maxLength={2}
+                    />
+                    <Text style={styles.splitPreview}>
+                      Rs {splitPerPerson || "0.00"} each
+                    </Text>
+                  </View>
+                  <Text style={styles.splitHint}>
+                    Saved in title as split metadata for easy tracking.
+                  </Text>
+                </>
+              )}
+            </View>
+          )}
+
+          {/* INPUT CONTAINER */}
+          <View style={styles.inputContainer}>
           <Ionicons
             name="create-outline"
             size={22}
-            color={COLORS.textLight}
+            color={colors.textLight}
             style={styles.inputIcon}
           />
           <TextInput
             style={styles.input}
             placeholder={t("transactionTitle")}
-            placeholderTextColor={COLORS.textLight}
+            placeholderTextColor={colors.textLight}
             value={title}
             onChangeText={setTitle}
           />
         </View>
 
-        {/* TITLE */}
-        <Text style={styles.sectionTitle}>
-          <Ionicons name="pricetag-outline" size={16} color={COLORS.text} /> {t("category")}
-        </Text>
+          {/* TITLE */}
+          <Text style={styles.sectionTitle}>
+            <Ionicons name="pricetag-outline" size={16} color={colors.text} /> {t("category")}
+          </Text>
 
-        <View style={styles.categoryGrid}>
-          {CATEGORIES.map((category) => (
-            <TouchableOpacity
-              key={category.id}
-              style={[
-                styles.categoryButton,
-                selectedCategory === category.name && styles.categoryButtonActive,
-              ]}
-              onPress={() => setSelectedCategory(category.name)}
-            >
-              <Ionicons
-                name={category.icon}
-                size={20}
-                color={selectedCategory === category.name ? COLORS.white : COLORS.text}
-                style={styles.categoryIcon}
-              />
-              <Text
+          <View style={styles.categoryGrid}>
+            {CATEGORIES.map((category) => (
+              <TouchableOpacity
+                key={category.id}
                 style={[
-                  styles.categoryButtonText,
-                  selectedCategory === category.name && styles.categoryButtonTextActive,
+                  styles.categoryButton,
+                  selectedCategory === category.name && styles.categoryButtonActive,
                 ]}
+                onPress={() => setSelectedCategory(category.name)}
               >
-                {category.name}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+                <Ionicons
+                  name={category.icon}
+                  size={20}
+                  color={selectedCategory === category.name ? colors.white : colors.text}
+                  style={styles.categoryIcon}
+                />
+                <Text
+                  style={[
+                    styles.categoryButtonText,
+                    selectedCategory === category.name && styles.categoryButtonTextActive,
+                  ]}
+                >
+                  {category.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
-        {/* FESTIVAL TAG */}
-        <Text style={styles.sectionTitle}>
-          <Ionicons name="gift-outline" size={16} color={COLORS.text} /> {t("festivalOptional")}
-        </Text>
-        <View style={styles.categoryGrid}>
-          {FESTIVALS.map((fest) => (
-            <TouchableOpacity
-              key={fest}
-              style={[
-                styles.categoryButton,
-                selectedFestival === fest && styles.categoryButtonActive,
-              ]}
-              onPress={() => setSelectedFestival(fest)}
-            >
-              <Text
+          {/* FESTIVAL TAG */}
+          <Text style={styles.sectionTitle}>
+            <Ionicons name="gift-outline" size={16} color={colors.text} /> {t("festivalOptional")}
+          </Text>
+          <View style={styles.categoryGrid}>
+            {FESTIVALS.map((fest) => (
+              <TouchableOpacity
+                key={fest}
                 style={[
-                  styles.categoryButtonText,
-                  selectedFestival === fest && styles.categoryButtonTextActive,
+                  styles.categoryButton,
+                  selectedFestival === fest && styles.categoryButtonActive,
                 ]}
+                onPress={() => setSelectedFestival(fest)}
               >
-                {fest}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <Text
+                  style={[
+                    styles.categoryButtonText,
+                    selectedFestival === fest && styles.categoryButtonTextActive,
+                  ]}
+                >
+                  {fest}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
-      </View>
+      </KeyboardAwareScrollView>
 
       {isLoading && (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
+          <ActivityIndicator size="large" color={colors.primary} />
         </View>
       )}
+
+      <CustomAlert
+        visible={successVisible}
+        type="success"
+        title={t("transactionCreatedTitle")}
+        message={t("transactionCreatedMessage")}
+        primaryLabel={t("noTransactionsCta")}
+        onPrimary={() => {
+          setSuccessVisible(false);
+          router.back();
+        }}
+        dismissOnBackdrop={false}
+      />
     </View>
   );
 };

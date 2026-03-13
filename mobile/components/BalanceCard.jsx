@@ -1,11 +1,15 @@
 import { View, Text, TouchableOpacity } from "react-native";
-import { styles } from "../assets/styles/home.styles";
-import { COLORS } from "../constants/colors";
+import { useMemo } from "react";
+import { createStyles } from "../assets/styles/home.styles";
+import { useTheme } from "../context/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { Ionicons } from "@expo/vector-icons";
 
 export const BalanceCard = ({ summary, onSetBudget }) => {
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   const monthlyBudget = summary.monthly_budget || 0;
   const monthlySpending = summary.monthly_spending || 0;
   const remainingBudget = monthlyBudget - monthlySpending;
@@ -23,11 +27,11 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
             paddingHorizontal: 10,
             paddingVertical: 6,
             borderRadius: 12,
-            backgroundColor: COLORS.background,
+            backgroundColor: colors.background,
           }}
         >
-          <Ionicons name="wallet-outline" size={16} color={COLORS.primary} />
-          <Text style={{ marginLeft: 6, fontSize: 12, color: COLORS.primary, fontWeight: "600" }}>
+          <Ionicons name="wallet-outline" size={16} color={colors.primary} />
+          <Text style={{ marginLeft: 6, fontSize: 12, color: colors.primary, fontWeight: "600" }}>
             {t("budget") || "Budget"}
           </Text>
         </TouchableOpacity>
@@ -36,14 +40,14 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
       <View style={styles.balanceStats}>
         <View style={styles.balanceStatItem}>
           <Text style={styles.balanceStatLabel}>{t("income")}</Text>
-          <Text style={[styles.balanceStatAmount, { color: COLORS.income }]}>
+          <Text style={[styles.balanceStatAmount, { color: colors.income }]}>
             +Rs {parseFloat(summary.income).toFixed(2)}
           </Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.balanceStatItem}>
           <Text style={styles.balanceStatLabel}>{t("expense")}</Text>
-          <Text style={[styles.balanceStatAmount, { color: COLORS.expense }]}>
+          <Text style={[styles.balanceStatAmount, { color: colors.expense }]}>
             -Rs {Math.abs(parseFloat(summary.expenses)).toFixed(2)}
           </Text>
         </View>
@@ -54,40 +58,40 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
             marginTop: 16,
             paddingTop: 16,
             borderTopWidth: 1,
-            borderTopColor: COLORS.border,
+            borderTopColor: colors.border,
           }}
         >
           <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
-            <Text style={{ fontSize: 14, color: COLORS.textLight }}>
+            <Text style={{ fontSize: 14, color: colors.textLight }}>
               {t("monthlyBudget") || "Monthly Budget"}
             </Text>
-            <Text style={{ fontSize: 14, fontWeight: "600", color: COLORS.text }}>
+            <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
               Rs {monthlyBudget.toFixed(2)}
             </Text>
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
-            <Text style={{ fontSize: 14, color: COLORS.textLight }}>
+            <Text style={{ fontSize: 14, color: colors.textLight }}>
               {t("spent") || "Spent"}
             </Text>
             <Text
               style={{
                 fontSize: 14,
                 fontWeight: "600",
-                color: isOverBudget ? COLORS.expense : COLORS.text,
+                color: isOverBudget ? colors.expense : colors.text,
               }}
             >
               Rs {monthlySpending.toFixed(2)}
             </Text>
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 14, color: COLORS.textLight }}>
+            <Text style={{ fontSize: 14, color: colors.textLight }}>
               {t("remaining") || "Remaining"}
             </Text>
             <Text
               style={{
                 fontSize: 14,
                 fontWeight: "600",
-                color: isOverBudget ? COLORS.expense : remainingBudget >= 0 ? COLORS.income : COLORS.expense,
+                color: isOverBudget ? colors.expense : remainingBudget >= 0 ? colors.income : colors.expense,
               }}
             >
               Rs {remainingBudget.toFixed(2)}
@@ -104,12 +108,12 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
                 alignItems: "center",
               }}
             >
-              <Ionicons name="warning" size={18} color={COLORS.expense} />
+              <Ionicons name="warning" size={18} color={colors.expense} />
               <Text
                 style={{
                   marginLeft: 8,
                   fontSize: 12,
-                  color: COLORS.expense,
+                  color: colors.expense,
                   fontWeight: "600",
                 }}
               >

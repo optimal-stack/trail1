@@ -1,22 +1,30 @@
 import { useState, useEffect } from "react";
 import { View, Text, TouchableOpacity, Modal, TextInput, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS } from "../constants/colors";
+import { useTheme } from "../context/ThemeContext";
 import { useBudget } from "../hooks/useBudget";
 import { useTranslation } from "react-i18next";
 
 export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
   const { t } = useTranslation();
-  const { budget, setMonthlyBudget, isLoading } = useBudget(userId);
+  const { colors } = useTheme();
+  const { budget, setMonthlyBudget, fetchBudget, isLoading } = useBudget(userId);
   const [amount, setAmount] = useState("");
+  const monthlyBudget = Number(budget?.monthly_budget ?? 0) || 0;
 
   useEffect(() => {
-    if (visible && budget.monthly_budget > 0) {
-      setAmount(budget.monthly_budget.toString());
+    if (visible) {
+      fetchBudget();
+    }
+  }, [visible, fetchBudget]);
+
+  useEffect(() => {
+    if (visible && monthlyBudget > 0) {
+      setAmount(monthlyBudget.toString());
     } else {
       setAmount("");
     }
-  }, [visible, budget]);
+  }, [visible, monthlyBudget]);
 
   const handleSave = async () => {
     const budgetAmount = parseFloat(amount);
@@ -44,7 +52,7 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
       >
         <View
           style={{
-            backgroundColor: COLORS.card,
+            backgroundColor: colors.card,
             borderRadius: 16,
             padding: 24,
             width: "85%",
@@ -52,12 +60,12 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 20 }}>
-            <Ionicons name="wallet-outline" size={24} color={COLORS.primary} />
+            <Ionicons name="wallet-outline" size={24} color={colors.primary} />
             <Text
               style={{
                 fontSize: 20,
                 fontWeight: "600",
-                color: COLORS.text,
+                color: colors.text,
                 marginLeft: 12,
               }}
             >
@@ -68,7 +76,7 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
           <Text
             style={{
               fontSize: 14,
-              color: COLORS.textLight,
+              color: colors.textLight,
               marginBottom: 16,
             }}
           >
@@ -80,25 +88,25 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              backgroundColor: COLORS.background,
+              backgroundColor: colors.background,
               borderRadius: 12,
               paddingHorizontal: 16,
               paddingVertical: 12,
               marginBottom: 20,
               borderWidth: 1,
-              borderColor: COLORS.border,
+              borderColor: colors.border,
             }}
           >
-            <Text style={{ fontSize: 18, color: COLORS.text, marginRight: 8 }}>Rs</Text>
+            <Text style={{ fontSize: 18, color: colors.text, marginRight: 8 }}>Rs</Text>
             <TextInput
               style={{
                 flex: 1,
                 fontSize: 18,
-                color: COLORS.text,
+                color: colors.text,
                 padding: 0,
               }}
               placeholder="0.00"
-              placeholderTextColor={COLORS.textLight}
+              placeholderTextColor={colors.textLight}
               value={amount}
               onChangeText={setAmount}
               keyboardType="numeric"
@@ -106,16 +114,16 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
             />
           </View>
 
-          {budget.monthly_budget > 0 && (
+          {monthlyBudget > 0 && (
             <Text
               style={{
                 fontSize: 12,
-                color: COLORS.textLight,
+                color: colors.textLight,
                 marginBottom: 20,
                 fontStyle: "italic",
               }}
             >
-              {t("currentBudget") || "Current budget"}: Rs {budget.monthly_budget.toFixed(2)}
+              {t("currentBudget") || "Current budget"}: Rs {monthlyBudget.toFixed(2)}
             </Text>
           )}
 
@@ -126,11 +134,11 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
                 flex: 1,
                 paddingVertical: 12,
                 borderRadius: 12,
-                backgroundColor: COLORS.background,
+                backgroundColor: colors.background,
                 alignItems: "center",
               }}
             >
-              <Text style={{ color: COLORS.text, fontWeight: "600" }}>
+              <Text style={{ color: colors.text, fontWeight: "600" }}>
                 {t("cancel") || "Cancel"}
               </Text>
             </TouchableOpacity>
@@ -141,12 +149,12 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
                 flex: 1,
                 paddingVertical: 12,
                 borderRadius: 12,
-                backgroundColor: COLORS.primary,
+                backgroundColor: colors.primary,
                 alignItems: "center",
                 opacity: isLoading ? 0.6 : 1,
               }}
             >
-              <Text style={{ color: COLORS.white, fontWeight: "600" }}>
+              <Text style={{ color: colors.white, fontWeight: "600" }}>
                 {isLoading ? (t("saving") || "Saving...") : t("save") || "Save"}
               </Text>
             </TouchableOpacity>
@@ -156,4 +164,3 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
     </Modal>
   );
 }
-
