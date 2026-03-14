@@ -7,6 +7,7 @@ import rateLimiter from "./middleware/rateLimiter.js";
 import transactionsRoute from "./routes/transactionsRoute.js";
 import analyticsRoute from "./routes/analyticsRoute.js";
 import budgetRoute from "./routes/budgetRoute.js";
+import aiRoute from "./routes/aiRoute.js";
 import job from "./config/cron.js";
 
 dotenv.config();
@@ -35,6 +36,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/transactions", transactionsRoute);
 app.use("/api/analytics", analyticsRoute);
 app.use("/api/budget", budgetRoute);
+app.use("/api/ai", aiRoute);
 
 initDB()
   .then(() => {
@@ -50,7 +52,7 @@ initDB()
       console.log("   - Windows: Run 'ipconfig' and look for IPv4 Address");
       console.log("   - Mac/Linux: Run 'ifconfig' or 'ip addr'");
       console.log(
-        `3. Update mobile/constants/api.js with: http://YOUR_IP:${PORT}/api`
+        `3. Update mobile/constants/api.js with: http://YOUR_IP:${PORT}/api`,
       );
       console.log("========================================\n");
     });
@@ -66,10 +68,10 @@ initDB()
     // Still start the server so health check works, but API endpoints will fail
     app.listen(PORT, "0.0.0.0", () => {
       console.log(
-        `Server started on port ${PORT} but database is not connected.`
+        `Server started on port ${PORT} but database is not connected.`,
       );
       console.log(
-        "API endpoints will not work until DATABASE_URL is configured.\n"
+        "API endpoints will not work until DATABASE_URL is configured.\n",
       );
     });
   });
