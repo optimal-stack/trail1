@@ -128,6 +128,59 @@ export async function initDB() {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`;
 
+    await sql`CREATE TABLE IF NOT EXISTS fixed_deposits(
+      id SERIAL PRIMARY KEY,
+      user_id VARCHAR(255) NOT NULL,
+      bank_name VARCHAR(255) NOT NULL,
+      fd_name VARCHAR(255),
+      principal DECIMAL(14,2) NOT NULL,
+      annual_rate DECIMAL(5,2) NOT NULL,
+      start_date DATE NOT NULL,
+      tenure_months INTEGER NOT NULL,
+      compounding_frequency INTEGER NOT NULL DEFAULT 4,
+      payout_type VARCHAR(50) NOT NULL DEFAULT 'cumulative',
+      auto_reinvest BOOLEAN NOT NULL DEFAULT false,
+      status VARCHAR(50) NOT NULL DEFAULT 'active',
+      maturity_date DATE NOT NULL,
+      notes TEXT,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`;
+
+    await sql`CREATE INDEX IF NOT EXISTS idx_fixed_deposits_user_maturity
+      ON fixed_deposits (user_id, maturity_date ASC)`;
+
+    await sql`CREATE INDEX IF NOT EXISTS idx_fixed_deposits_user_status
+      ON fixed_deposits (user_id, status)`;
+
+    await sql`CREATE TABLE IF NOT EXISTS fd_rate_offers(
+      id SERIAL PRIMARY KEY,
+      bank_name VARCHAR(255) NOT NULL,
+      tenure_months INTEGER NOT NULL,
+      annual_rate DECIMAL(5,2) NOT NULL,
+      minimum_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      source VARCHAR(100) NOT NULL DEFAULT 'manual',
+      effective_from DATE NOT NULL DEFAULT CURRENT_DATE,
+      is_active BOOLEAN NOT NULL DEFAULT true,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`;
+
+    await sql`CREATE INDEX IF NOT EXISTS idx_fd_rate_offers_tenure_rate
+      ON fd_rate_offers (tenure_months, annual_rate DESC)`;
+
+    await sql`CREATE TABLE IF NOT EXISTS fd_maturity_notifications(
+      id SERIAL PRIMARY KEY,
+      fd_id INTEGER NOT NULL REFERENCES fixed_deposits(id) ON DELETE CASCADE,
+      user_id VARCHAR(255) NOT NULL,
+      reminder_date DATE NOT NULL,
+      days_before INTEGER NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(fd_id, reminder_date, days_before)
+    )`;
+
+    await sql`CREATE INDEX IF NOT EXISTS idx_fd_maturity_notifications_user
+      ON fd_maturity_notifications (user_id, reminder_date DESC)`;
+
     // Ensure updated_at column exists (for older databases)
     await sql`DO $$
     BEGIN

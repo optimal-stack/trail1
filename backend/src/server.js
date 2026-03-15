@@ -8,6 +8,7 @@ import transactionsRoute from "./routes/transactionsRoute.js";
 import analyticsRoute from "./routes/analyticsRoute.js";
 import budgetRoute from "./routes/budgetRoute.js";
 import aiRoute from "./routes/aiRoute.js";
+import fdRoute from "./routes/fdRoute.js";
 import job from "./config/cron.js";
 
 dotenv.config();
@@ -37,6 +38,7 @@ app.use("/api/transactions", transactionsRoute);
 app.use("/api/analytics", analyticsRoute);
 app.use("/api/budget", budgetRoute);
 app.use("/api/ai", aiRoute);
+app.use("/api/fd", fdRoute);
 
 initDB()
   .then(() => {

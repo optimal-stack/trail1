@@ -1,5 +1,6 @@
 import cron from "cron";
 import https from "https";
+import { runFdMaturitySweep } from "../services/fdService.js";
 
 const job = new cron.CronJob("*/14 * * * *", function () {
   https
@@ -9,6 +10,21 @@ const job = new cron.CronJob("*/14 * * * *", function () {
     })
     .on("error", (e) => console.error("Error while sending request", e));
 });
+
+const fdSweepJob = new cron.CronJob("0 8 * * *", async function () {
+  try {
+    const result = await runFdMaturitySweep();
+    console.log("FD maturity sweep completed", result);
+  } catch (error) {
+    console.error("FD maturity sweep failed", error.message);
+  }
+});
+
+const originalStart = job.start.bind(job);
+job.start = () => {
+  originalStart();
+  fdSweepJob.start();
+};
 
 export default job;
 
