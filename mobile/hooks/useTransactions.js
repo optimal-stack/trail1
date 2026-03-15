@@ -10,6 +10,45 @@ import {
 } from "react-native";
 import { API_URL } from "../constants/api";
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const fetchJsonWithTimeoutAndRetry = async (
+  url,
+  { timeoutMs = 30000, retries = 1, retryDelayMs = 1200 } = {},
+) => {
+  let lastError;
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(
+          `Request failed: ${response.status} ${errorText || response.statusText}`,
+        );
+      }
+
+      return await response.json();
+    } catch (error) {
+      clearTimeout(timeoutId);
+      lastError = error;
+
+      if (attempt === retries) {
+        throw error;
+      }
+
+      await sleep(retryDelayMs * (attempt + 1));
+    }
+  }
+
+  throw lastError;
+};
+
 export const useTransactions = (userId, userEmail) => {
   const [transactions, setTransactions] = useState([]);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -43,80 +82,54 @@ export const useTransactions = (userId, userEmail) => {
   // useCallback is used for performance reasons, it will memoize the function
   const fetchTransactions = useCallback(async () => {
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000); // 15 second timeout
-
-      const response = await fetch(`${API_URL}/transactions/${userId}`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Failed to fetch transactions: ${response.status} ${errorText}`,
-        );
-      }
-      const data = await response.json();
+      const data = await fetchJsonWithTimeoutAndRetry(
+        `${API_URL}/transactions/${userId}`,
+        {
+          timeoutMs: 30000,
+          retries: 1,
+          retryDelayMs: 1200,
+        },
+      );
       animateNext();
       setTransactions(data);
     } catch (error) {
       if (error.name === "AbortError") {
-        console.error(
-          "Error fetching transactions: Request timeout - Server may not be running",
-        );
-        Alert.alert(
-          "Connection Timeout",
-          "Unable to connect to the server. Please check:\n\n1. Backend server is running\n2. Correct IP address in mobile/constants/api.js\n3. Both devices are on the same network",
-        );
+        // On first app open, backend cold starts are common; fail silently.
+        if (hasLoadedOnce) {
+          Alert.alert(
+            "Connection Timeout",
+            "Server took too long to respond. Please try again in a few seconds.",
+          );
+        }
       } else if (error.message?.includes("Network request failed")) {
-        console.error(
-          "Error fetching transactions: Cannot connect to server. Make sure the backend server is running on",
-          API_URL,
-        );
-        Alert.alert(
-          "Connection Failed",
-          `Cannot connect to server at ${API_URL}\n\nPlease verify:\n1. Backend server is running\n2. IP address is correct\n3. Firewall is not blocking the connection`,
-        );
+        if (hasLoadedOnce) {
+          Alert.alert(
+            "Connection Failed",
+            `Cannot connect to server at ${API_URL}\n\nPlease verify:\n1. Backend server is running\n2. URL is correct\n3. Network connection is stable`,
+          );
+        }
       } else {
         console.error("Error fetching transactions:", error);
       }
     }
-  }, [userId]);
+  }, [userId, hasLoadedOnce]);
 
   const fetchSummary = useCallback(async () => {
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000); // 15 second timeout
-
-      const response = await fetch(
+      const data = await fetchJsonWithTimeoutAndRetry(
         `${API_URL}/transactions/summary/${userId}`,
         {
-          signal: controller.signal,
+          timeoutMs: 30000,
+          retries: 1,
+          retryDelayMs: 1200,
         },
       );
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Failed to fetch summary: ${response.status} ${errorText}`,
-        );
-      }
-      const data = await response.json();
       setSummary(data);
     } catch (error) {
       if (error.name === "AbortError") {
-        console.error(
-          "Error fetching summary: Request timeout - Server may not be running",
-        );
-        // Don't show alert for summary timeout to avoid duplicate alerts
+        // Keep summary timeout silent to avoid noisy startup errors.
       } else if (error.message?.includes("Network request failed")) {
-        console.error(
-          "Error fetching summary: Cannot connect to server. Make sure the backend server is running on",
-          API_URL,
-        );
-        // Don't show alert for summary network error to avoid duplicate alerts
+        // Keep summary network errors silent to avoid duplicate alerts.
       } else {
         console.error("Error fetching summary:", error);
       }

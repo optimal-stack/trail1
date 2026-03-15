@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSignUp } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
@@ -20,10 +20,20 @@ export default function SignUpScreen() {
   const [pendingVerification, setPendingVerification] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [isSigningUp, setIsSigningUp] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  useEffect(() => {
+    if (pendingVerification) {
+      router?.prefetch?.("/");
+    }
+  }, [pendingVerification, router]);
 
   // Handle submission of sign-up form
   const onSignUpPress = async () => {
     if (!isLoaded) return;
+    setError("");
+    setIsSigningUp(true);
 
     // Start sign-up process using email and password provided
     try {
@@ -45,12 +55,16 @@ export default function SignUpScreen() {
         setError("An error occurred. Please try again.");
       }
       console.log(err);
+    } finally {
+      setIsSigningUp(false);
     }
   };
 
   // Handle submission of verification form
   const onVerifyPress = async () => {
     if (!isLoaded) return;
+    setError("");
+    setIsVerifying(true);
 
     try {
       // Use the code the user provided to attempt verification
@@ -62,16 +76,19 @@ export default function SignUpScreen() {
       // and redirect the user
       if (signUpAttempt.status === "complete") {
         await setActive({ session: signUpAttempt.createdSessionId });
-        router.replace("/");
       } else {
         // If the status is not complete, check why. User may need to
         // complete further steps.
+        setError("Verification not complete yet. Please try again.");
         console.error(JSON.stringify(signUpAttempt, null, 2));
       }
     } catch (err) {
       // See https://clerk.com/docs/custom-flows/error-handling
       // for more info on error handling
+      setError(err.errors?.[0]?.longMessage || "Invalid verification code. Please try again.");
       console.error(JSON.stringify(err, null, 2));
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -98,8 +115,12 @@ export default function SignUpScreen() {
           onChangeText={(code) => setCode(code)}
         />
 
-        <TouchableOpacity onPress={onVerifyPress} style={styles.button}>
-          <Text style={styles.buttonText}>Verify</Text>
+        <TouchableOpacity
+          onPress={onVerifyPress}
+          style={[styles.button, isVerifying ? { opacity: 0.7 } : null]}
+          disabled={isVerifying}
+        >
+          <Text style={styles.buttonText}>{isVerifying ? "Verifying..." : "Verify"}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -154,8 +175,12 @@ export default function SignUpScreen() {
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity style={styles.button} onPress={onSignUpPress}>
-          <Text style={styles.buttonText}>Sign Up</Text>
+        <TouchableOpacity
+          style={[styles.button, isSigningUp ? { opacity: 0.7 } : null]}
+          onPress={onSignUpPress}
+          disabled={isSigningUp}
+        >
+          <Text style={styles.buttonText}>{isSigningUp ? "Creating..." : "Sign Up"}</Text>
         </TouchableOpacity>
 
         <View style={styles.footerContainer}>

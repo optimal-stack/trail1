@@ -4,9 +4,10 @@ import { createStyles } from "../assets/styles/home.styles";
 import { useTheme } from "../context/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { Ionicons } from "@expo/vector-icons";
+import { formatCurrencyInr } from "../lib/localeFormat";
 
 export const BalanceCard = ({ summary, onSetBudget }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -14,6 +15,7 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
   const monthlySpending = summary.monthly_spending || 0;
   const remainingBudget = monthlyBudget - monthlySpending;
   const isOverBudget = summary.is_over_budget || false;
+  const language = i18n.language;
 
   return (
     <View style={styles.balanceCard}>
@@ -36,19 +38,19 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
           </Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.balanceAmount}>Rs {parseFloat(summary.balance).toFixed(2)}</Text>
+      <Text style={styles.balanceAmount}>{formatCurrencyInr(summary.balance, language)}</Text>
       <View style={styles.balanceStats}>
         <View style={styles.balanceStatItem}>
           <Text style={styles.balanceStatLabel}>{t("income")}</Text>
           <Text style={[styles.balanceStatAmount, { color: colors.income }]}>
-            +Rs {parseFloat(summary.income).toFixed(2)}
+            +{formatCurrencyInr(summary.income, language)}
           </Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.balanceStatItem}>
           <Text style={styles.balanceStatLabel}>{t("expense")}</Text>
           <Text style={[styles.balanceStatAmount, { color: colors.expense }]}>
-            -Rs {Math.abs(parseFloat(summary.expenses)).toFixed(2)}
+            -{formatCurrencyInr(Math.abs(parseFloat(summary.expenses)), language)}
           </Text>
         </View>
       </View>
@@ -66,7 +68,7 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
               {t("monthlyBudget") || "Monthly Budget"}
             </Text>
             <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
-              Rs {monthlyBudget.toFixed(2)}
+              {formatCurrencyInr(monthlyBudget, language)}
             </Text>
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
@@ -80,7 +82,7 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
                 color: isOverBudget ? colors.expense : colors.text,
               }}
             >
-              Rs {monthlySpending.toFixed(2)}
+              {formatCurrencyInr(monthlySpending, language)}
             </Text>
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -94,7 +96,7 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
                 color: isOverBudget ? colors.expense : remainingBudget >= 0 ? colors.income : colors.expense,
               }}
             >
-              Rs {remainingBudget.toFixed(2)}
+              {formatCurrencyInr(remainingBudget, language)}
             </Text>
           </View>
           {isOverBudget && (

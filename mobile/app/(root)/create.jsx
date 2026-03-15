@@ -8,18 +8,23 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useUser } from "@clerk/clerk-expo";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import { API_URL } from "../../constants/api";
 import { createStyles } from "../../assets/styles/create.styles";
 import { Ionicons } from "@expo/vector-icons";
 import { CustomAlert } from "../../components/CustomAlert";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { useTheme } from "../../context/ThemeContext";
-
-const SPLIT_SUFFIX_REGEX = /\s*\[Split x(\d+) \| Rs ([\d.]+) each\]\s*$/i;
-
-const stripSplitSuffix = (value) => (value || "").replace(SPLIT_SUFFIX_REGEX, "").trim();
+import { useTransactionImport } from "../../hooks/useTransactionImport";
+import { useAiAssistant } from "../../hooks/useAiAssistant";
+import {
+  parseTransactionsFromCsv,
+  parseTransactionsFromSpreadsheet,
+} from "../../lib/csvImport";
+import ImportPreviewModal from "../../components/ImportPreviewModal";
 
 const CATEGORIES = [
   { id: "food", name: "Food & Drinks", icon: "fast-food" },
@@ -43,11 +48,35 @@ const FESTIVALS = [
   "Holi",
 ];
 
+const categoryLabelKey = {
+  "Food & Drinks": "categoryFoodDrinks",
+  Shopping: "categoryShopping",
+  Transportation: "categoryTransportation",
+  Entertainment: "categoryEntertainment",
+  Bills: "categoryBills",
+  Income: "categoryIncome",
+  Other: "categoryOther",
+};
+
+const festivalLabelKey = {
+  None: "festivalNone",
+  Diwali: "festivalDiwali",
+  "Durga Puja": "festivalDurgaPuja",
+  Eid: "festivalEid",
+  Christmas: "festivalChristmas",
+  Pongal: "festivalPongal",
+  Onam: "festivalOnam",
+  Navratri: "festivalNavratri",
+  Holi: "festivalHoli",
+};
+
 const CreateScreen = () => {
   const router = useRouter();
   const { user } = useUser();
   const { t } = useTranslation();
   const { colors } = useTheme();
+  const { importTransactions, isImporting } = useTransactionImport();
+  const { categorizeTransaction, categorizeTransactionsBatch, parseReceiptText } = useAiAssistant();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [title, setTitle] = useState("");
@@ -56,42 +85,295 @@ const CreateScreen = () => {
   const [isExpense, setIsExpense] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedFestival, setSelectedFestival] = useState("None");
-  const [splitEnabled, setSplitEnabled] = useState(false);
-  const [splitCount, setSplitCount] = useState("2");
   const [successVisible, setSuccessVisible] = useState(false);
+  const [importPreviewVisible, setImportPreviewVisible] = useState(false);
+  const [importValidRows, setImportValidRows] = useState([]);
+  const [importInvalidRows, setImportInvalidRows] = useState([]);
+  const [importFileName, setImportFileName] = useState("");
+  const [unsupportedFileAlertVisible, setUnsupportedFileAlertVisible] =
+    useState(false);
+  const [importCompletedVisible, setImportCompletedVisible] = useState(false);
+  const [importCompletedMessage, setImportCompletedMessage] = useState("");
+  const [inlineAlertVisible, setInlineAlertVisible] = useState(false);
+  const [inlineAlertType, setInlineAlertType] = useState("warning");
+  const [inlineAlertTitle, setInlineAlertTitle] = useState("");
+  const [inlineAlertMessage, setInlineAlertMessage] = useState("");
+  const [isAiSuggestingCategory, setIsAiSuggestingCategory] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState(null);
+  const [receiptText, setReceiptText] = useState("");
+  const [isReceiptParsing, setIsReceiptParsing] = useState(false);
 
-  const splitCountNumber = useMemo(() => {
-    const parsed = parseInt(splitCount, 10);
-    if (!Number.isFinite(parsed)) return 2;
-    return Math.max(2, Math.min(parsed, 50));
-  }, [splitCount]);
+  const showInlineAlert = (type, titleText, messageText) => {
+    setInlineAlertType(type);
+    setInlineAlertTitle(titleText);
+    setInlineAlertMessage(messageText);
+    setInlineAlertVisible(true);
+  };
 
-  const splitPerPerson = useMemo(() => {
-    const numericAmount = parseFloat(amount);
-    if (!splitEnabled || !isExpense || !Number.isFinite(numericAmount) || numericAmount <= 0) {
-      return null;
+  const getCategoryLabel = (name) =>
+    t(categoryLabelKey[name] || "categoryOther", { defaultValue: name || "Other" });
+
+  const getFestivalLabel = (name) =>
+    t(festivalLabelKey[name] || "festivalNone", { defaultValue: name || "None" });
+
+  const applyAiBatchCategories = async (validRows) => {
+    const payload = validRows.map((row) => ({
+      title: row.parsed.title,
+      merchant: row.parsed.merchant,
+      notes: row.parsed.notes,
+      amount: row.parsed.amount,
+      currentCategory: row.parsed.category,
+    }));
+
+    const aiBatch = await categorizeTransactionsBatch(payload);
+    if (!aiBatch?.suggestions?.length) {
+      return validRows;
     }
-    return (numericAmount / splitCountNumber).toFixed(2);
-  }, [amount, splitEnabled, splitCountNumber, isExpense]);
 
-  useEffect(() => {
-    if (!isExpense) {
-      setSplitEnabled(false);
-    }
-  }, [isExpense]);
+    const suggestionMap = new Map(
+      aiBatch.suggestions.map((item) => [item.index, item]),
+    );
 
-  const handleCreate = async () => {
-    // validations
-    if (!title.trim()) return Alert.alert("Error", "Please enter a transaction title");
-    if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
-      Alert.alert("Error", "Please enter a valid amount");
+    return validRows.map((row, index) => {
+      const suggestion = suggestionMap.get(index);
+      if (!suggestion) return row;
+
+      const existingCategory = String(row.parsed.category || "").trim();
+      const shouldApply =
+        suggestion.confidence >= 0.7 ||
+        !existingCategory ||
+        existingCategory.toLowerCase() === "other";
+
+      if (!shouldApply) return row;
+
+      return {
+        ...row,
+        parsed: {
+          ...row.parsed,
+          category: suggestion.category || row.parsed.category,
+          merchant:
+            suggestion.normalized_merchant || row.parsed.merchant || null,
+        },
+      };
+    });
+  };
+
+  const handleSuggestCategory = async () => {
+    if (!title.trim()) {
+      showInlineAlert(
+        "warning",
+        t("aiSuggestionTitle", { defaultValue: "AI suggestion" }),
+        t("enterTransactionTitleFirst", { defaultValue: "Enter transaction title first." }),
+      );
       return;
     }
 
-    if (!selectedCategory) return Alert.alert("Error", "Please select a category");
+    setIsAiSuggestingCategory(true);
+    try {
+      const numericAmount = Number(amount);
+      const signedAmount = Number.isFinite(numericAmount)
+        ? isExpense
+          ? -Math.abs(numericAmount)
+          : Math.abs(numericAmount)
+        : null;
 
-    if (splitEnabled && isExpense && splitCountNumber < 2) {
-      return Alert.alert("Error", "Split count must be at least 2 people");
+      const suggestion = await categorizeTransaction({
+        title,
+        amount: signedAmount,
+        currentCategory: selectedCategory || null,
+      });
+
+      if (!suggestion) {
+        showInlineAlert(
+          "warning",
+          t("aiSuggestionUnavailable", { defaultValue: "AI suggestion unavailable" }),
+          t("aiSuggestionUnavailableMessage", {
+            defaultValue: "Could not get category suggestion right now.",
+          }),
+        );
+        return;
+      }
+
+      setAiSuggestion(suggestion);
+
+      if (
+        (!selectedCategory || selectedCategory.toLowerCase() === "other") &&
+        Number(suggestion.confidence) >= 0.7
+      ) {
+        setSelectedCategory(suggestion.category);
+      }
+    } finally {
+      setIsAiSuggestingCategory(false);
+    }
+  };
+
+  const handleImportCsv = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        // Some Android file providers hide CSV/XLSX for strict MIME filters.
+        // Use a broad filter and validate extensions ourselves.
+        type: "*/*",
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+
+      if (result.canceled || !result.assets?.length) {
+        return;
+      }
+
+      const file = result.assets[0];
+      const fileName = String(file.name || "").trim();
+      const extension = fileName.split(".").pop()?.toLowerCase() || "";
+
+      if (!["csv", "xls", "xlsx"].includes(extension)) {
+        setUnsupportedFileAlertVisible(true);
+        return;
+      }
+
+      const parsed =
+        extension === "csv"
+          ? parseTransactionsFromCsv(
+              await FileSystem.readAsStringAsync(file.uri, {
+                encoding: "utf8",
+              }),
+            )
+          : parseTransactionsFromSpreadsheet(
+              await FileSystem.readAsStringAsync(file.uri, {
+                encoding: "base64",
+              }),
+            );
+
+      if (parsed.message) {
+        Alert.alert(t("invalidCsv", { defaultValue: "Invalid CSV" }), parsed.message);
+        return;
+      }
+
+      if (!parsed.validRows.length) {
+        Alert.alert(
+          t("noValidRows", { defaultValue: "No valid rows" }),
+          t("noValidRowsMessage", {
+            defaultValue: "CSV parsed successfully, but no valid rows were found for import.",
+          }),
+        );
+        return;
+      }
+
+      const aiEnhancedRows = await applyAiBatchCategories(parsed.validRows);
+
+      setImportFileName(fileName || "import.csv");
+      setImportValidRows(aiEnhancedRows);
+      setImportInvalidRows(parsed.invalidRows);
+      setImportPreviewVisible(true);
+    } catch (error) {
+      Alert.alert(
+        t("importError", { defaultValue: "Import error" }),
+        error.message || t("failedReadCsv", { defaultValue: "Failed to read CSV file" }),
+      );
+    }
+  };
+
+  const handleParseReceiptText = async () => {
+    const text = String(receiptText || "").trim();
+    if (!text) {
+      showInlineAlert(
+        "warning",
+        t("receiptParser", { defaultValue: "Receipt parser" }),
+        t("receiptParserPasteFirst", { defaultValue: "Paste OCR text from receipt first." }),
+      );
+      return;
+    }
+
+    setIsReceiptParsing(true);
+    try {
+      const parsed = await parseReceiptText(text);
+      if (!parsed) {
+        showInlineAlert(
+          "warning",
+          t("receiptParser", { defaultValue: "Receipt parser" }),
+          t("receiptParserUnavailable", { defaultValue: "Could not parse receipt right now." }),
+        );
+        return;
+      }
+
+      if (parsed.merchant) {
+        setTitle(parsed.merchant);
+      }
+
+      if (Number.isFinite(Number(parsed.amount)) && Number(parsed.amount) > 0) {
+        setIsExpense(true);
+        setAmount(String(parsed.amount));
+      }
+
+      if (parsed.suggested_category) {
+        setSelectedCategory(parsed.suggested_category);
+      }
+
+      setAiSuggestion({
+        category: parsed.suggested_category || "Other",
+        confidence: Number(parsed.confidence) || 0,
+      });
+    } finally {
+      setIsReceiptParsing(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!user?.id || importValidRows.length === 0) return;
+
+    try {
+      const payload = importValidRows.map((row) => row.parsed);
+      const safeFileName = (importFileName || "import")
+        .replace(/[^a-zA-Z0-9._-]/g, "-")
+        .toLowerCase();
+      const idempotencyKey = `${user.id}-${Date.now()}-${safeFileName}`;
+
+      const response = await importTransactions({
+        userId: user.id,
+        source: "csv",
+        idempotencyKey,
+        transactions: payload,
+      });
+
+      setImportPreviewVisible(false);
+      setImportValidRows([]);
+      setImportInvalidRows([]);
+      setImportFileName("");
+      setImportCompletedMessage(
+        `${t("importInserted", { defaultValue: "Inserted" })}: ${response.inserted_count}\n${t("importDuplicatesSkipped", { defaultValue: "Duplicates skipped" })}: ${response.duplicate_count}\n${t("importInvalidSkipped", { defaultValue: "Invalid skipped" })}: ${response.invalid_count}`,
+      );
+      setImportCompletedVisible(true);
+    } catch (error) {
+      // Hook already surfaces user-friendly alert.
+      console.error("Error importing CSV:", error);
+    }
+  };
+
+  const handleCreate = async () => {
+    // validations
+    if (!title.trim()) {
+      showInlineAlert(
+        "error",
+        t("error", { defaultValue: "Error" }),
+        t("enterTransactionTitle", { defaultValue: "Please enter a transaction title" }),
+      );
+      return;
+    }
+    if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
+      showInlineAlert(
+        "error",
+        t("error", { defaultValue: "Error" }),
+        t("enterValidAmount", { defaultValue: "Please enter a valid amount" }),
+      );
+      return;
+    }
+
+    if (!selectedCategory) {
+      showInlineAlert(
+        "error",
+        t("error", { defaultValue: "Error" }),
+        t("selectCategory", { defaultValue: "Please select a category" }),
+      );
+      return;
     }
 
     setIsLoading(true);
@@ -101,12 +383,6 @@ const CreateScreen = () => {
         ? -Math.abs(parseFloat(amount))
         : Math.abs(parseFloat(amount));
 
-      const baseTitle = stripSplitSuffix(title);
-      const splitMeta =
-        splitEnabled && isExpense && splitPerPerson
-          ? ` [Split x${splitCountNumber} | Rs ${splitPerPerson} each]`
-          : "";
-
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
         headers: {
@@ -114,7 +390,7 @@ const CreateScreen = () => {
         },
         body: JSON.stringify({
           user_id: user.id,
-          title: `${baseTitle}${splitMeta}`,
+          title: title.trim(),
           amount: formattedAmount,
           category: selectedCategory,
           festival: selectedFestival === "None" ? null : selectedFestival,
@@ -124,12 +400,18 @@ const CreateScreen = () => {
       if (!response.ok) {
         const errorData = await response.json();
         console.log(errorData);
-        throw new Error(errorData.error || "Failed to create transaction");
+        throw new Error(
+          errorData.error ||
+            t("failedCreateTransaction", { defaultValue: "Failed to create transaction" }),
+        );
       }
 
       setSuccessVisible(true);
     } catch (error) {
-      Alert.alert("Error", error.message || "Failed to create transaction");
+      Alert.alert(
+        t("error", { defaultValue: "Error" }),
+        error.message || t("failedCreateTransaction", { defaultValue: "Failed to create transaction" }),
+      );
       console.error("Error creating transaction:", error);
     } finally {
       setIsLoading(false);  
@@ -162,6 +444,19 @@ const CreateScreen = () => {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.card}>
+          <TouchableOpacity
+            style={[styles.importStubButton, isImporting && styles.saveButtonDisabled]}
+            onPress={handleImportCsv}
+            disabled={isImporting}
+          >
+            <Ionicons name="cloud-upload-outline" size={18} color={colors.primary} />
+            <Text style={styles.importStubButtonText}>
+              {isImporting
+                ? t("importing", { defaultValue: "Importing..." })
+                : t("importFromCsv", { defaultValue: "Import from CSV" })}
+            </Text>
+          </TouchableOpacity>
+
           <View style={styles.typeSelector}>
           {/* EXPENSE SELECTOR */}
           <TouchableOpacity
@@ -198,7 +493,7 @@ const CreateScreen = () => {
 
           {/* AMOUNT CONTAINER */}
           <View style={styles.amountContainer}>
-          <Text style={styles.currencySymbol}>Rs</Text>
+          <Text style={styles.currencySymbol}>{t("currencySymbol", { defaultValue: "Rs" })}</Text>
           <TextInput
             style={styles.amountInput}
             placeholder={t("amountPlaceholder")}
@@ -208,51 +503,6 @@ const CreateScreen = () => {
             keyboardType="numeric"
           />
         </View>
-
-          {isExpense && (
-            <View style={styles.splitCard}>
-              <View style={styles.splitHeader}>
-                <Text style={styles.splitTitle}>Split bill (like Splitwise)</Text>
-                <TouchableOpacity
-                  style={[
-                    styles.splitToggleButton,
-                    splitEnabled && styles.splitToggleButtonActive,
-                  ]}
-                  onPress={() => setSplitEnabled((prev) => !prev)}
-                >
-                  <Text
-                    style={[
-                      styles.splitToggleButtonText,
-                      splitEnabled && styles.splitToggleButtonTextActive,
-                    ]}
-                  >
-                    {splitEnabled ? "ON" : "OFF"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {splitEnabled && (
-                <>
-                  <View style={styles.splitControls}>
-                    <Text style={styles.splitLabel}>No. of people</Text>
-                    <TextInput
-                      style={styles.splitCountInput}
-                      keyboardType="number-pad"
-                      value={splitCount}
-                      onChangeText={(value) => setSplitCount(value.replace(/[^0-9]/g, ""))}
-                      maxLength={2}
-                    />
-                    <Text style={styles.splitPreview}>
-                      Rs {splitPerPerson || "0.00"} each
-                    </Text>
-                  </View>
-                  <Text style={styles.splitHint}>
-                    Saved in title as split metadata for easy tracking.
-                  </Text>
-                </>
-              )}
-            </View>
-          )}
 
           {/* INPUT CONTAINER */}
           <View style={styles.inputContainer}>
@@ -267,9 +517,74 @@ const CreateScreen = () => {
             placeholder={t("transactionTitle")}
             placeholderTextColor={colors.textLight}
             value={title}
-            onChangeText={setTitle}
+            onChangeText={(value) => {
+              setTitle(value);
+              if (aiSuggestion) setAiSuggestion(null);
+            }}
           />
         </View>
+
+          <View style={styles.aiAssistRow}>
+            <TouchableOpacity
+              style={[
+                styles.aiSuggestButton,
+                isAiSuggestingCategory && styles.saveButtonDisabled,
+              ]}
+              onPress={handleSuggestCategory}
+              disabled={isAiSuggestingCategory}
+            >
+              <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
+              <Text style={styles.aiSuggestButtonText}>
+                {isAiSuggestingCategory
+                  ? t("thinking", { defaultValue: "Thinking..." })
+                  : t("suggestCategoryWithAi", { defaultValue: "Suggest category with AI" })}
+              </Text>
+            </TouchableOpacity>
+
+            {aiSuggestion ? (
+              <View style={styles.aiSuggestionCard}>
+                <Text style={styles.aiSuggestionText}>
+                  {t("aiLabel", { defaultValue: "AI" })}: {getCategoryLabel(aiSuggestion.category)} ({Math.round((Number(aiSuggestion.confidence) || 0) * 100)}%)
+                </Text>
+                {selectedCategory !== aiSuggestion.category ? (
+                  <TouchableOpacity
+                    onPress={() => setSelectedCategory(aiSuggestion.category)}
+                  >
+                    <Text style={styles.aiApplyText}>{t("apply", { defaultValue: "Apply" })}</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.receiptCard}>
+            <Text style={styles.receiptTitle}>
+              {t("receiptOcrOptional", { defaultValue: "Receipt OCR text (optional)" })}
+            </Text>
+            <TextInput
+              style={styles.receiptInput}
+              placeholder={t("receiptOcrPlaceholder", {
+                defaultValue: "Paste receipt OCR text here to auto-fill details",
+              })}
+              placeholderTextColor={colors.textLight}
+              multiline
+              numberOfLines={4}
+              value={receiptText}
+              onChangeText={setReceiptText}
+            />
+            <TouchableOpacity
+              style={[styles.receiptParseButton, isReceiptParsing && styles.saveButtonDisabled]}
+              onPress={handleParseReceiptText}
+              disabled={isReceiptParsing}
+            >
+              <Ionicons name="receipt-outline" size={16} color={colors.primary} />
+              <Text style={styles.receiptParseButtonText}>
+                {isReceiptParsing
+                  ? t("parsing", { defaultValue: "Parsing..." })
+                  : t("parseReceiptText", { defaultValue: "Parse receipt text" })}
+              </Text>
+            </TouchableOpacity>
+          </View>
 
           {/* TITLE */}
           <Text style={styles.sectionTitle}>
@@ -298,7 +613,7 @@ const CreateScreen = () => {
                     selectedCategory === category.name && styles.categoryButtonTextActive,
                   ]}
                 >
-                  {category.name}
+                  {getCategoryLabel(category.name)}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -324,7 +639,7 @@ const CreateScreen = () => {
                     selectedFestival === fest && styles.categoryButtonTextActive,
                   ]}
                 >
-                  {fest}
+                  {getFestivalLabel(fest)}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -349,6 +664,48 @@ const CreateScreen = () => {
           router.back();
         }}
         dismissOnBackdrop={false}
+      />
+
+      <ImportPreviewModal
+        visible={importPreviewVisible}
+        onClose={() => setImportPreviewVisible(false)}
+        onConfirm={handleConfirmImport}
+        validRows={importValidRows}
+        invalidRows={importInvalidRows}
+        isImporting={isImporting}
+        colors={colors}
+      />
+
+      <CustomAlert
+        visible={importCompletedVisible}
+        type="success"
+        title={t("importCompletedTitle", { defaultValue: "Import completed" })}
+        message={importCompletedMessage}
+        primaryLabel={t("done", { defaultValue: "Done" })}
+        onPrimary={() => {
+          setImportCompletedVisible(false);
+          router.replace("/");
+        }}
+      />
+
+      <CustomAlert
+        visible={unsupportedFileAlertVisible}
+        type="warning"
+        title={t("unsupportedFileTitle", { defaultValue: "Unsupported file" })}
+        message={t("unsupportedFileMessage", {
+          defaultValue: "Please select a CSV, XLS, or XLSX file.",
+        })}
+        primaryLabel={t("ok")}
+        onPrimary={() => setUnsupportedFileAlertVisible(false)}
+      />
+
+      <CustomAlert
+        visible={inlineAlertVisible}
+        type={inlineAlertType}
+        title={inlineAlertTitle}
+        message={inlineAlertMessage}
+        primaryLabel={t("ok", { defaultValue: "OK" })}
+        onPrimary={() => setInlineAlertVisible(false)}
       />
     </View>
   );

@@ -4,7 +4,19 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { THEME_META, THEMES } from "../constants/colors";
 
-const THEME_ORDER = ["coffee", "forest", "purple", "ocean", "dark", "sunset"];
+const THEME_ORDER = [
+  "coffee",
+  "forest",
+  "purple",
+  "ocean",
+  "dark",
+  "sunset",
+  "aurora",
+  "royal",
+  "rose",
+  "graphite",
+  "mint",
+];
 
 export default function ThemePicker({ visible, onClose }) {
   const { colors, currentTheme, setTheme } = useTheme();
@@ -63,7 +75,7 @@ export default function ThemePicker({ visible, onClose }) {
               flexDirection: "row",
               flexWrap: "wrap",
               gap: 12,
-              justifyContent: "space-between",
+              justifyContent: "flex-start",
             }}
           >
             {THEME_ORDER.map((themeName) => {

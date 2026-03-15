@@ -77,6 +77,71 @@ const sunsetTheme = {
   shadow: "#000000",
 };
 
+const auroraTheme = {
+  primary: "#0B8F87",
+  background: "#EAFBF8",
+  text: "#0A3F3D",
+  border: "#BDE9E4",
+  white: "#FFFFFF",
+  textLight: "#4FA59D",
+  expense: "#D83F31",
+  income: "#1F9D55",
+  card: "#FFFFFF",
+  shadow: "#000000",
+};
+
+const royalTheme = {
+  primary: "#1E3A8A",
+  background: "#EEF2FF",
+  text: "#172554",
+  border: "#C7D2FE",
+  white: "#FFFFFF",
+  textLight: "#5B6FB2",
+  expense: "#DC2626",
+  income: "#15803D",
+  card: "#FFFFFF",
+  shadow: "#000000",
+};
+
+const roseTheme = {
+  primary: "#C2416B",
+  background: "#FFF1F5",
+  text: "#7A1F42",
+  border: "#FBCFE8",
+  white: "#FFFFFF",
+  textLight: "#BE6B8A",
+  expense: "#DC2626",
+  income: "#2E7D32",
+  card: "#FFFFFF",
+  shadow: "#000000",
+};
+
+const graphiteTheme = {
+  primary: "#F59E0B",
+  background: "#111827",
+  text: "#F3F4F6",
+  border: "#374151",
+  white: "#1F2937",
+  textLight: "#9CA3AF",
+  expense: "#F87171",
+  income: "#34D399",
+  card: "#1F2937",
+  shadow: "#000000",
+};
+
+const mintTheme = {
+  primary: "#10B981",
+  background: "#ECFDF5",
+  text: "#065F46",
+  border: "#A7F3D0",
+  white: "#FFFFFF",
+  textLight: "#4B9E89",
+  expense: "#E11D48",
+  income: "#059669",
+  card: "#FFFFFF",
+  shadow: "#000000",
+};
+
 export const THEMES = {
   coffee: coffeeTheme,
   forest: forestTheme,
@@ -84,15 +149,69 @@ export const THEMES = {
   ocean: oceanTheme,
   dark: darkTheme,
   sunset: sunsetTheme,
+  aurora: auroraTheme,
+  royal: royalTheme,
+  rose: roseTheme,
+  graphite: graphiteTheme,
+  mint: mintTheme,
 };
 
 export const THEME_META = {
-  coffee: { label: "Coffee", icon: "cafe-outline", preview: ["#8B593E", "#FFF8F3", "#FFFFFF"] },
-  forest: { label: "Forest", icon: "leaf-outline", preview: ["#2E7D32", "#E8F5E9", "#FFFFFF"] },
-  purple: { label: "Purple", icon: "flower-outline", preview: ["#6A1B9A", "#F3E5F5", "#FFFFFF"] },
-  ocean: { label: "Ocean", icon: "water-outline", preview: ["#0277BD", "#E1F5FE", "#FFFFFF"] },
-  dark: { label: "Dark", icon: "moon-outline", preview: ["#BB86FC", "#121212", "#1E1E1E"] },
-  sunset: { label: "Sunset", icon: "sunny-outline", preview: ["#E8531D", "#FFF4EE", "#FFFFFF"] },
+  coffee: {
+    label: "Coffee",
+    icon: "cafe-outline",
+    preview: ["#8B593E", "#FFF8F3", "#FFFFFF"],
+  },
+  forest: {
+    label: "Forest",
+    icon: "leaf-outline",
+    preview: ["#2E7D32", "#E8F5E9", "#FFFFFF"],
+  },
+  purple: {
+    label: "Purple",
+    icon: "flower-outline",
+    preview: ["#6A1B9A", "#F3E5F5", "#FFFFFF"],
+  },
+  ocean: {
+    label: "Ocean",
+    icon: "water-outline",
+    preview: ["#0277BD", "#E1F5FE", "#FFFFFF"],
+  },
+  dark: {
+    label: "Dark",
+    icon: "moon-outline",
+    preview: ["#BB86FC", "#121212", "#1E1E1E"],
+  },
+  sunset: {
+    label: "Sunset",
+    icon: "sunny-outline",
+    preview: ["#E8531D", "#FFF4EE", "#FFFFFF"],
+  },
+  aurora: {
+    label: "Aurora",
+    icon: "sparkles-outline",
+    preview: ["#0B8F87", "#EAFBF8", "#FFFFFF"],
+  },
+  royal: {
+    label: "Royal",
+    icon: "diamond-outline",
+    preview: ["#1E3A8A", "#EEF2FF", "#FFFFFF"],
+  },
+  rose: {
+    label: "Rose",
+    icon: "rose-outline",
+    preview: ["#C2416B", "#FFF1F5", "#FFFFFF"],
+  },
+  graphite: {
+    label: "Graphite",
+    icon: "contrast-outline",
+    preview: ["#F59E0B", "#111827", "#1F2937"],
+  },
+  mint: {
+    label: "Mint",
+    icon: "planet-outline",
+    preview: ["#10B981", "#ECFDF5", "#FFFFFF"],
+  },
 };
 
 // Default export for backward-compatibility (coffee theme)

@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { useUser } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -19,6 +19,12 @@ import {
 import { useAnalytics } from "../../hooks/useAnalytics";
 import { createStyles } from "../../assets/styles/analytics.styles";
 import { useTheme } from "../../context/ThemeContext";
+import {
+  formatCompactNumber,
+  formatCurrencyInr,
+  formatPercentValue,
+  getLocale,
+} from "../../lib/localeFormat";
 
 // Compute a safe chart width to avoid NaN/negative values used by the chart lib
 const windowDims = Dimensions.get("window");
@@ -41,7 +47,9 @@ export default function AnalyticsScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [selectedPeriod, setSelectedPeriod] = useState("month");
   const [refreshing, setRefreshing] = useState(false);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLanguage = String(i18n.language || "en").split("-")[0];
+  const activeLocale = getLocale(activeLanguage);
 
   const { analytics, isLoading, error, fetchAnalytics } = useAnalytics(user?.id);
 
@@ -57,14 +65,20 @@ export default function AnalyticsScreen() {
     setRefreshing(false);
   };
 
-  const toNumber = (value) => {
+  const toNumber = useCallback((value) => {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : 0;
-  };
+  }, []);
 
-  const formatCurrency = (amount) => `Rs ${Math.abs(toNumber(amount)).toFixed(2)}`;
+  const formatCurrency = useCallback(
+    (amount) => formatCurrencyInr(Math.abs(toNumber(amount)), activeLanguage),
+    [activeLanguage, toNumber],
+  );
 
-  const formatPercent = (value) => `${toNumber(value).toFixed(1)}%`;
+  const formatPercent = useCallback(
+    (value) => formatPercentValue(toNumber(value), activeLanguage),
+    [activeLanguage, toNumber],
+  );
 
   const periodLabel = (value) => {
     if (value === "week") return t("periodWeek") || "Week";
@@ -73,13 +87,19 @@ export default function AnalyticsScreen() {
     return t("periodAll") || "All";
   };
 
-  const formatTrendLabel = (dateValue) => {
-    const date = new Date(dateValue);
-    if (selectedPeriod === "year") {
-      return date.toLocaleString("en-US", { month: "short" });
-    }
-    return `${date.getMonth() + 1}/${date.getDate()}`;
-  };
+  const formatTrendLabel = useCallback(
+    (dateValue) => {
+      const date = new Date(dateValue);
+      if (selectedPeriod === "year") {
+        return date.toLocaleString(activeLocale, { month: "short" });
+      }
+      return date.toLocaleDateString(activeLocale, {
+        month: "numeric",
+        day: "numeric",
+      });
+    },
+    [activeLocale, selectedPeriod],
+  );
 
   const analyticsView = useMemo(() => {
     if (!analytics) return null;
@@ -126,24 +146,140 @@ export default function AnalyticsScreen() {
 
     const periodSummary =
       selectedPeriod === "week"
-        ? "Last 7 days"
+        ? t("last7Days", { defaultValue: "Last 7 days" })
         : selectedPeriod === "month"
-        ? "Last 30 days"
+        ? t("last30Days", { defaultValue: "Last 30 days" })
         : selectedPeriod === "year"
-        ? "Last 12 months"
-        : "All recorded history";
+        ? t("last12Months", { defaultValue: "Last 12 months" })
+        : t("allRecordedHistory", { defaultValue: "All recorded history" });
 
-    const insightText =
-      topCategory && summaryExpenses > 0
-        ? `${topCategory.category} is your biggest expense bucket at ${formatPercent(
-            (topCategory.amount / summaryExpenses) * 100
-          )}.`
-        : "Add a few expense transactions to unlock personalized insights.";
+    const recentPoints = trendSlice.slice(-3);
+    const previousPoints = trendSlice.slice(-6, -3);
+    const recentExpenseAvg =
+      recentPoints.length > 0
+        ? recentPoints.reduce((sum, point) => sum + toNumber(point.expenses), 0) /
+          recentPoints.length
+        : 0;
+    const previousExpenseAvg =
+      previousPoints.length > 0
+        ? previousPoints.reduce((sum, point) => sum + toNumber(point.expenses), 0) /
+          previousPoints.length
+        : 0;
+    const expenseMomentumPct =
+      previousExpenseAvg > 0
+        ? ((recentExpenseAvg - previousExpenseAvg) / previousExpenseAvg) * 100
+        : 0;
 
-    const secondaryInsight =
-      summaryIncome > 0
-        ? `You are spending ${formatPercent(burnRate)} of your income in this period.`
-        : "No income recorded in this period, so burn rate is unavailable.";
+    const recentIncomeAvg =
+      recentPoints.length > 0
+        ? recentPoints.reduce((sum, point) => sum + toNumber(point.income), 0) /
+          recentPoints.length
+        : 0;
+    const previousIncomeAvg =
+      previousPoints.length > 0
+        ? previousPoints.reduce((sum, point) => sum + toNumber(point.income), 0) /
+          previousPoints.length
+        : 0;
+    const incomeMomentumPct =
+      previousIncomeAvg > 0
+        ? ((recentIncomeAvg - previousIncomeAvg) / previousIncomeAvg) * 100
+        : 0;
+
+    const peakExpensePoint = trendSlice.reduce((best, point) => {
+      const expense = toNumber(point.expenses);
+      if (!best || expense > best.expense) {
+        return { expense, label: formatTrendLabel(point.date) };
+      }
+      return best;
+    }, null);
+
+    const insights = [];
+
+    if (topCategory && summaryExpenses > 0) {
+      const topCategoryShare = (topCategory.amount / summaryExpenses) * 100;
+      insights.push(
+        `${t("category")}: ${topCategory.category} | ${formatPercent(topCategoryShare)}`,
+      );
+      if (topCategoryShare >= 35) {
+        insights.push(
+          `${t("categoryBreakdown")}: ${topCategory.category}`,
+        );
+      }
+    }
+
+    if (summaryIncome > 0) {
+      if (burnRate >= 90) {
+        insights.push(
+          `${t("expense")}/${t("income")}: ${formatPercent(burnRate)}`,
+        );
+      } else if (burnRate <= 65) {
+        insights.push(
+          `${t("expense")}/${t("income")}: ${formatPercent(burnRate)}`,
+        );
+      }
+    } else {
+      insights.push(`${t("income")}: 0`);
+    }
+
+    if (savingsRate < 0) {
+      insights.push(
+        `${t("netBalance")}: ${formatCurrency(netBalance)}`,
+      );
+    } else if (savingsRate >= 20) {
+      insights.push(
+        `${t("netBalance")}: ${formatCurrency(netBalance)}`,
+      );
+    }
+
+    if (previousExpenseAvg > 0) {
+      if (expenseMomentumPct >= 20) {
+        insights.push(
+          `${t("expense")}: +${formatPercent(expenseMomentumPct)}`,
+        );
+      } else if (expenseMomentumPct <= -15) {
+        insights.push(
+          `${t("expense")}: -${formatPercent(Math.abs(expenseMomentumPct))}`,
+        );
+      }
+    }
+
+    if (previousIncomeAvg > 0 && incomeMomentumPct <= -20) {
+      insights.push(
+        `${t("income")}: -${formatPercent(Math.abs(incomeMomentumPct))}`,
+      );
+    }
+
+    if (peakExpensePoint && avgDailyExpense > 0 && peakExpensePoint.expense > avgDailyExpense * 2.2) {
+      insights.push(
+        `${t("date")}: ${peakExpensePoint.label} | ${formatCurrency(peakExpensePoint.expense)}`,
+      );
+    }
+
+    if (top3Share >= 70) {
+      insights.push(
+        `Top 3: ${formatPercent(top3Share)}`,
+      );
+    }
+
+    if (activeDays > 0 && trendSlice.length > 0 && activeDays <= Math.ceil(trendSlice.length * 0.4)) {
+      insights.push(
+        `${t("spendingTrends")}: ${activeDays}/${trendSlice.length}`,
+      );
+    }
+
+    if (insights.length === 0) {
+      insights.push(t("noData"));
+    }
+
+    const aiNarrativeInsights = Array.isArray(analytics.ai_insights)
+      ? analytics.ai_insights.filter(Boolean)
+      : [];
+
+    const shouldUseAiNarrative = activeLanguage === "en";
+    const finalInsights =
+      shouldUseAiNarrative && aiNarrativeInsights.length > 0
+        ? aiNarrativeInsights
+        : insights;
 
     return {
       summaryIncome,
@@ -162,10 +298,19 @@ export default function AnalyticsScreen() {
       expenseData,
       maxTrendValue,
       periodSummary,
-      insightText,
-      secondaryInsight,
+      insights: finalInsights,
     };
-  }, [analytics, colors.text, selectedPeriod, t]);
+  }, [
+    analytics,
+    colors.text,
+    selectedPeriod,
+    formatCurrency,
+    formatPercent,
+    formatTrendLabel,
+    toNumber,
+    activeLanguage,
+    t,
+  ]);
 
   const chartConfig = {
     backgroundColor: colors.card,
@@ -214,7 +359,9 @@ export default function AnalyticsScreen() {
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>{t("analyticsTitle")}</Text>
-          <Text style={styles.headerSubtitle}>{periodLabel(selectedPeriod)} overview</Text>
+            <Text style={styles.headerSubtitle}>
+              {periodLabel(selectedPeriod)} {t("overview", { defaultValue: "overview" })}
+            </Text>
         </View>
         <View style={{ width: 24 }} />
       </View>
@@ -252,7 +399,7 @@ export default function AnalyticsScreen() {
             <Ionicons name="alert-circle" size={20} color={colors.expense} />
             <Text style={styles.errorText}>Unable to load analytics: {error}</Text>
             <TouchableOpacity onPress={onRefresh} style={styles.retryButton}>
-              <Text style={styles.retryButtonText}>Retry</Text>
+              <Text style={styles.retryButtonText}>{t("retry", { defaultValue: "Retry" })}</Text>
             </TouchableOpacity>
           </View>
         ) : showEmpty ? (
@@ -264,7 +411,7 @@ export default function AnalyticsScreen() {
           <>
             <View style={styles.pulseCard}>
               <View style={styles.pulseHeader}>
-                <Text style={styles.pulseTitle}>Spending Pulse</Text>
+                <Text style={styles.pulseTitle}>{t("spendingPulse", { defaultValue: "Spending Pulse" })}</Text>
                 <Text style={styles.pulseSubtitle}>{analyticsView.periodSummary}</Text>
               </View>
               <Text
@@ -277,7 +424,7 @@ export default function AnalyticsScreen() {
                 {formatCurrency(analyticsView.netBalance)}
               </Text>
               <Text style={styles.pulseHint}>
-                Net balance after expenses for selected period
+                {t("netBalance")}
               </Text>
             </View>
 
@@ -295,11 +442,11 @@ export default function AnalyticsScreen() {
                 </Text>
               </View>
               <View style={styles.metricCard}>
-                <Text style={styles.metricLabel}>Avg daily spend</Text>
+                <Text style={styles.metricLabel}>{t("avgDailySpend", { defaultValue: "Avg daily spend" })}</Text>
                 <Text style={styles.metricValue}>{formatCurrency(analyticsView.avgDailyExpense)}</Text>
               </View>
               <View style={styles.metricCard}>
-                <Text style={styles.metricLabel}>Savings rate</Text>
+                <Text style={styles.metricLabel}>{t("savingsRate", { defaultValue: "Savings rate" })}</Text>
                 <Text
                   style={[
                     styles.metricValue,
@@ -402,7 +549,7 @@ export default function AnalyticsScreen() {
                         </View>
                         <View style={styles.breakdownFooter}>
                           <Text style={styles.breakdownCount}>
-                            {item.transactionCount} transactions
+                            {formatCompactNumber(item.transactionCount, activeLanguage)} {t("transactions", { defaultValue: "transactions" })}
                           </Text>
                           <Text style={styles.breakdownPercentage}>{formatPercent(categoryShare)}</Text>
                         </View>
@@ -416,13 +563,13 @@ export default function AnalyticsScreen() {
             <View style={styles.insightCard}>
               <View style={styles.insightHeader}>
                 <Ionicons name="bulb-outline" size={18} color={colors.primary} />
-                <Text style={styles.insightTitle}>Smart insights</Text>
+                <Text style={styles.insightTitle}>{t("smartInsights", { defaultValue: "Smart insights" })}</Text>
               </View>
-              <Text style={styles.insightText}>{analyticsView.insightText}</Text>
-              <Text style={styles.insightText}>{analyticsView.secondaryInsight}</Text>
-              <Text style={styles.insightText}>
-                Top 3 categories consume {formatPercent(analyticsView.top3Share)} of your total expenses.
-              </Text>
+              {analyticsView.insights.map((insight, index) => (
+                <Text key={index} style={styles.insightText}>
+                  {index + 1}. {insight}
+                </Text>
+              ))}
             </View>
           </>
         )}

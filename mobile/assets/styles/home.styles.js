@@ -11,11 +11,20 @@ export const createStyles = (colors) =>
       padding: 20,
       paddingBottom: 0,
     },
+    contentCompact: {
+      paddingTop: 10,
+      paddingBottom: 0,
+    },
     header: {
       gap: 12,
       marginBottom: 20,
       paddingHorizontal: 0,
       paddingVertical: 8,
+    },
+    headerCompact: {
+      gap: 6,
+      marginBottom: 8,
+      paddingVertical: 2,
     },
     headerTopRow: {
       flexDirection: "row",
@@ -368,9 +377,12 @@ export const createStyles = (colors) =>
     },
     transactionsList: {
       flex: 1,
-      marginHorizontal: 20,
+      marginHorizontal: 0,
     },
     transactionsListContent: {
       paddingBottom: 20,
+    },
+    transactionRowWrapper: {
+      marginHorizontal: 20,
     },
   });

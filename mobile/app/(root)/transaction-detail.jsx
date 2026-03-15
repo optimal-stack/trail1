@@ -8,29 +8,19 @@ import {
   ScrollView,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { API_URL } from "../../constants/api";
 import { createStyles } from "../../assets/styles/create.styles";
 import { Ionicons } from "@expo/vector-icons";
 import { formatDate } from "../../lib/utils";
 import { useTheme } from "../../context/ThemeContext";
+import { CustomAlert } from "../../components/CustomAlert";
+import { formatCurrencyInr } from "../../lib/localeFormat";
 
 const SPLIT_SUFFIX_REGEX = /\s*\[Split x(\d+) \| Rs ([\d.]+) each\]\s*$/i;
 
 const stripSplitSuffix = (value) => (value || "").replace(SPLIT_SUFFIX_REGEX, "").trim();
-
-const extractSplitMeta = (value) => {
-  const match = (value || "").match(SPLIT_SUFFIX_REGEX);
-  if (!match) {
-    return { isSplit: false, count: null, each: null };
-  }
-  return {
-    isSplit: true,
-    count: parseInt(match[1], 10),
-    each: match[2],
-  };
-};
 
 const CATEGORIES = [
   { id: "food", name: "Food & Drinks", icon: "fast-food" },
@@ -54,10 +44,32 @@ const FESTIVALS = [
   "Holi",
 ];
 
+const categoryLabelKey = {
+  "Food & Drinks": "categoryFoodDrinks",
+  Shopping: "categoryShopping",
+  Transportation: "categoryTransportation",
+  Entertainment: "categoryEntertainment",
+  Bills: "categoryBills",
+  Income: "categoryIncome",
+  Other: "categoryOther",
+};
+
+const festivalLabelKey = {
+  None: "festivalNone",
+  Diwali: "festivalDiwali",
+  "Durga Puja": "festivalDurgaPuja",
+  Eid: "festivalEid",
+  Christmas: "festivalChristmas",
+  Pongal: "festivalPongal",
+  Onam: "festivalOnam",
+  Navratri: "festivalNavratri",
+  Holi: "festivalHoli",
+};
+
 const TransactionDetailScreen = () => {
   const router = useRouter();
   const { id } = useLocalSearchParams();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -65,6 +77,7 @@ const TransactionDetailScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
+  const [updateSuccessVisible, setUpdateSuccessVisible] = useState(false);
 
   // Form state
   const [title, setTitle] = useState("");
@@ -72,41 +85,24 @@ const TransactionDetailScreen = () => {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [isExpense, setIsExpense] = useState(true);
   const [selectedFestival, setSelectedFestival] = useState("None");
-  const [splitEnabled, setSplitEnabled] = useState(false);
-  const [splitCount, setSplitCount] = useState("2");
 
-  const splitCountNumber = useMemo(() => {
-    const parsed = parseInt(splitCount, 10);
-    if (!Number.isFinite(parsed)) return 2;
-    return Math.max(2, Math.min(parsed, 50));
-  }, [splitCount]);
+  const getCategoryLabel = (name) =>
+    t(categoryLabelKey[name] || "categoryOther", { defaultValue: name || "Other" });
 
-  const splitPerPerson = useMemo(() => {
-    const numericAmount = parseFloat(amount);
-    if (!splitEnabled || !isExpense || !Number.isFinite(numericAmount) || numericAmount <= 0) {
-      return null;
-    }
-    return (numericAmount / splitCountNumber).toFixed(2);
-  }, [amount, splitEnabled, splitCountNumber, isExpense]);
+  const getFestivalLabel = (name) =>
+    t(festivalLabelKey[name] || "festivalNone", { defaultValue: name || "None" });
 
-  useEffect(() => {
-    if (id) {
-      fetchTransaction();
-    }
-  }, [id]);
-
-  const fetchTransaction = async () => {
+  const fetchTransaction = useCallback(async () => {
     try {
       setIsLoading(true);
       const response = await fetch(`${API_URL}/transactions/detail/${id}`);
 
       if (!response.ok) {
-        throw new Error("Failed to fetch transaction");
+        throw new Error(t("failedFetchTransaction", { defaultValue: "Failed to fetch transaction" }));
       }
 
       const data = await response.json();
       setTransaction(data);
-      const splitMeta = extractSplitMeta(data.title || "");
 
       // Populate form with transaction data
       setTitle(stripSplitSuffix(data.title || ""));
@@ -114,31 +110,43 @@ const TransactionDetailScreen = () => {
       setSelectedCategory(data.category || "");
       setIsExpense(parseFloat(data.amount) < 0);
       setSelectedFestival(data.festival || "None");
-      setSplitEnabled(Boolean(splitMeta.isSplit));
-      setSplitCount(splitMeta.count ? String(splitMeta.count) : "2");
     } catch (error) {
       console.error("Error fetching transaction:", error);
-      Alert.alert("Error", "Failed to load transaction details");
+      Alert.alert(
+        t("error", { defaultValue: "Error" }),
+        t("failedLoadTransactionDetails", { defaultValue: "Failed to load transaction details" }),
+      );
       router.back();
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [id, router, t]);
+
+  useEffect(() => {
+    if (id) {
+      fetchTransaction();
+    }
+  }, [id, fetchTransaction]);
 
   const handleUpdate = async () => {
     // Validations
     if (!title.trim()) {
-      return Alert.alert("Error", "Please enter a transaction title");
+      return Alert.alert(
+        t("error", { defaultValue: "Error" }),
+        t("enterTransactionTitle", { defaultValue: "Please enter a transaction title" }),
+      );
     }
     if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
-      return Alert.alert("Error", "Please enter a valid amount");
+      return Alert.alert(
+        t("error", { defaultValue: "Error" }),
+        t("enterValidAmount", { defaultValue: "Please enter a valid amount" }),
+      );
     }
     if (!selectedCategory) {
-      return Alert.alert("Error", "Please select a category");
-    }
-
-    if (splitEnabled && isExpense && splitCountNumber < 2) {
-      return Alert.alert("Error", "Split count must be at least 2 people");
+      return Alert.alert(
+        t("error", { defaultValue: "Error" }),
+        t("selectCategory", { defaultValue: "Please select a category" }),
+      );
     }
 
     setIsSaving(true);
@@ -148,19 +156,13 @@ const TransactionDetailScreen = () => {
         ? -Math.abs(parseFloat(amount))
         : Math.abs(parseFloat(amount));
 
-      const baseTitle = stripSplitSuffix(title);
-      const splitMeta =
-        splitEnabled && isExpense && splitPerPerson
-          ? ` [Split x${splitCountNumber} | Rs ${splitPerPerson} each]`
-          : "";
-
       const response = await fetch(`${API_URL}/transactions/${id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          title: `${baseTitle}${splitMeta}`,
+          title: title.trim(),
           amount: formattedAmount,
           category: selectedCategory,
           festival: selectedFestival === "None" ? null : selectedFestival,
@@ -169,37 +171,30 @@ const TransactionDetailScreen = () => {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.message || "Failed to update transaction");
+        throw new Error(
+          errorData.message || t("failedUpdateTransaction", { defaultValue: "Failed to update transaction" }),
+        );
       }
 
-      Alert.alert("Success", "Transaction updated successfully", [
-        {
-          text: "OK",
-          onPress: () => {
-            setIsEditMode(false);
-            fetchTransaction(); // Refresh data
-          },
-        },
-      ]);
+      setUpdateSuccessVisible(true);
     } catch (error) {
-      Alert.alert("Error", error.message || "Failed to update transaction");
+      Alert.alert(
+        t("error", { defaultValue: "Error" }),
+        error.message || t("failedUpdateTransaction", { defaultValue: "Failed to update transaction" }),
+      );
       console.error("Error updating transaction:", error);
     } finally {
       setIsSaving(false);
     }
   };
 
-  useEffect(() => {
-    if (!isExpense) {
-      setSplitEnabled(false);
-    }
-  }, [isExpense]);
-
   if (isLoading) {
     return (
       <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={{ marginTop: 16, color: colors.textLight }}>Loading transaction...</Text>
+        <Text style={{ marginTop: 16, color: colors.textLight }}>
+          {t("loadingTransaction", { defaultValue: "Loading transaction..." })}
+        </Text>
       </View>
     );
   }
@@ -207,7 +202,9 @@ const TransactionDetailScreen = () => {
   if (!transaction) {
     return (
       <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
-        <Text style={{ color: colors.textLight }}>Transaction not found</Text>
+        <Text style={{ color: colors.textLight }}>
+          {t("transactionNotFound", { defaultValue: "Transaction not found" })}
+        </Text>
         <TouchableOpacity
           onPress={() => router.back()}
           style={{
@@ -217,15 +214,13 @@ const TransactionDetailScreen = () => {
             borderRadius: 8,
           }}
         >
-          <Text style={{ color: colors.white }}>Go Back</Text>
+          <Text style={{ color: colors.white }}>{t("goBack", { defaultValue: "Go Back" })}</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
   const isIncome = parseFloat(transaction.amount) > 0;
-  const viewSplitMeta = extractSplitMeta(transaction?.title || "");
-
   return (
     <View style={styles.container}>
       {/* HEADER */}
@@ -296,7 +291,8 @@ const TransactionDetailScreen = () => {
                   marginBottom: 8,
                 }}
               >
-                {isIncome ? "+" : "-"}Rs {Math.abs(parseFloat(transaction.amount)).toFixed(2)}
+                {isIncome ? "+" : "-"}
+                {formatCurrencyInr(Math.abs(parseFloat(transaction.amount) || 0), i18n.language)}
               </Text>
 
               <Text
@@ -318,7 +314,7 @@ const TransactionDetailScreen = () => {
                   textAlign: "center",
                 }}
               >
-                {transaction.category}
+                {getCategoryLabel(transaction.category)}
               </Text>
             </View>
 
@@ -356,19 +352,11 @@ const TransactionDetailScreen = () => {
                     {t("festival") || "Festival"}
                   </Text>
                   <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
-                    {transaction.festival}
+                    {getFestivalLabel(transaction.festival)}
                   </Text>
                 </View>
               )}
 
-              {viewSplitMeta.isSplit && (
-                <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 12 }}>
-                  <Text style={{ fontSize: 14, color: colors.textLight }}>Split</Text>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
-                    {viewSplitMeta.count} people • Rs {viewSplitMeta.each} each
-                  </Text>
-                </View>
-              )}
             </View>
           </>
         ) : (
@@ -410,7 +398,7 @@ const TransactionDetailScreen = () => {
 
             {/* AMOUNT CONTAINER */}
             <View style={styles.amountContainer}>
-              <Text style={styles.currencySymbol}>Rs</Text>
+              <Text style={styles.currencySymbol}>{t("currencySymbol", { defaultValue: "Rs" })}</Text>
               <TextInput
                 style={styles.amountInput}
                 placeholder={t("amountPlaceholder")}
@@ -420,51 +408,6 @@ const TransactionDetailScreen = () => {
                 keyboardType="numeric"
               />
             </View>
-
-            {isExpense && (
-              <View style={styles.splitCard}>
-                <View style={styles.splitHeader}>
-                  <Text style={styles.splitTitle}>Split bill (like Splitwise)</Text>
-                  <TouchableOpacity
-                    style={[
-                      styles.splitToggleButton,
-                      splitEnabled && styles.splitToggleButtonActive,
-                    ]}
-                    onPress={() => setSplitEnabled((prev) => !prev)}
-                  >
-                    <Text
-                      style={[
-                        styles.splitToggleButtonText,
-                        splitEnabled && styles.splitToggleButtonTextActive,
-                      ]}
-                    >
-                      {splitEnabled ? "ON" : "OFF"}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {splitEnabled && (
-                  <>
-                    <View style={styles.splitControls}>
-                      <Text style={styles.splitLabel}>No. of people</Text>
-                      <TextInput
-                        style={styles.splitCountInput}
-                        keyboardType="number-pad"
-                        value={splitCount}
-                        onChangeText={(value) => setSplitCount(value.replace(/[^0-9]/g, ""))}
-                        maxLength={2}
-                      />
-                      <Text style={styles.splitPreview}>
-                        Rs {splitPerPerson || "0.00"} each
-                      </Text>
-                    </View>
-                    <Text style={styles.splitHint}>
-                      Saved in title as split metadata for easy tracking.
-                    </Text>
-                  </>
-                )}
-              </View>
-            )}
 
             {/* INPUT CONTAINER */}
             <View style={styles.inputContainer}>
@@ -510,7 +453,7 @@ const TransactionDetailScreen = () => {
                       selectedCategory === category.name && styles.categoryButtonTextActive,
                     ]}
                   >
-                    {category.name}
+                    {getCategoryLabel(category.name)}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -536,7 +479,7 @@ const TransactionDetailScreen = () => {
                       selectedFestival === fest && styles.categoryButtonTextActive,
                     ]}
                   >
-                    {fest}
+                    {getFestivalLabel(fest)}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -565,6 +508,21 @@ const TransactionDetailScreen = () => {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       )}
+
+      <CustomAlert
+        visible={updateSuccessVisible}
+        type="success"
+        title={t("transactionUpdatedTitle", { defaultValue: "Transaction updated" })}
+        message={t("transactionUpdatedMessage", {
+          defaultValue: "Your transaction changes were saved successfully.",
+        })}
+        primaryLabel={t("done", { defaultValue: "Done" })}
+        onPrimary={() => {
+          setUpdateSuccessVisible(false);
+          setIsEditMode(false);
+          fetchTransaction();
+        }}
+      />
     </View>
   );
 };

@@ -1,10 +1,12 @@
 import { useCallback, useState } from "react";
 import { API_URL } from "../constants/api";
+import { useAiAssistant } from "./useAiAssistant";
 
 export const useAnalytics = (userId) => {
   const [analytics, setAnalytics] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const { generateInsights } = useAiAssistant();
 
   const fetchAnalytics = useCallback(
     async (period = "month") => {
@@ -13,13 +15,36 @@ export const useAnalytics = (userId) => {
       setIsLoading(true);
       setError(null);
       try {
-        const response = await fetch(`${API_URL}/analytics/dashboard/${userId}?period=${period}`);
+        const response = await fetch(
+          `${API_URL}/analytics/dashboard/${userId}?period=${period}`,
+        );
         if (!response.ok) {
           const errorText = await response.text();
-          throw new Error(`Failed to fetch analytics: ${response.status} ${errorText}`);
+          throw new Error(
+            `Failed to fetch analytics: ${response.status} ${errorText}`,
+          );
         }
         const data = await response.json();
-        setAnalytics(data);
+
+        // AI narrative is optional; keep analytics functional even if this fails.
+        const aiNarrative = await generateInsights({
+          period,
+          summary: data?.summary,
+          category_breakdown: data?.category_breakdown,
+          trends: data?.trends,
+        });
+
+        if (
+          Array.isArray(aiNarrative?.insights) &&
+          aiNarrative.insights.length > 0
+        ) {
+          setAnalytics({
+            ...data,
+            ai_insights: aiNarrative.insights,
+          });
+        } else {
+          setAnalytics(data);
+        }
       } catch (err) {
         console.error("Error fetching analytics:", err);
         setError(err.message);
@@ -27,7 +52,7 @@ export const useAnalytics = (userId) => {
         setIsLoading(false);
       }
     },
-    [userId]
+    [userId, generateInsights],
   );
 
   const fetchCategoryBreakdown = useCallback(
@@ -36,11 +61,13 @@ export const useAnalytics = (userId) => {
 
       try {
         const response = await fetch(
-          `${API_URL}/analytics/category-breakdown/${userId}?period=${period}`
+          `${API_URL}/analytics/category-breakdown/${userId}?period=${period}`,
         );
         if (!response.ok) {
           const errorText = await response.text();
-          throw new Error(`Failed to fetch category breakdown: ${response.status} ${errorText}`);
+          throw new Error(
+            `Failed to fetch category breakdown: ${response.status} ${errorText}`,
+          );
         }
         const data = await response.json();
         return data;
@@ -49,7 +76,7 @@ export const useAnalytics = (userId) => {
         throw err;
       }
     },
-    [userId]
+    [userId],
   );
 
   const fetchSpendingTrends = useCallback(
@@ -58,11 +85,13 @@ export const useAnalytics = (userId) => {
 
       try {
         const response = await fetch(
-          `${API_URL}/analytics/trends/${userId}?period=${period}`
+          `${API_URL}/analytics/trends/${userId}?period=${period}`,
         );
         if (!response.ok) {
           const errorText = await response.text();
-          throw new Error(`Failed to fetch trends: ${response.status} ${errorText}`);
+          throw new Error(
+            `Failed to fetch trends: ${response.status} ${errorText}`,
+          );
         }
         const data = await response.json();
         return data;
@@ -71,17 +100,21 @@ export const useAnalytics = (userId) => {
         throw err;
       }
     },
-    [userId]
+    [userId],
   );
 
   const fetchMonthlyComparison = useCallback(async () => {
     if (!userId) return;
 
     try {
-      const response = await fetch(`${API_URL}/analytics/monthly-comparison/${userId}`);
+      const response = await fetch(
+        `${API_URL}/analytics/monthly-comparison/${userId}`,
+      );
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(`Failed to fetch monthly comparison: ${response.status} ${errorText}`);
+        throw new Error(
+          `Failed to fetch monthly comparison: ${response.status} ${errorText}`,
+        );
       }
       const data = await response.json();
       return data;
@@ -101,4 +134,3 @@ export const useAnalytics = (userId) => {
     fetchMonthlyComparison,
   };
 };
-

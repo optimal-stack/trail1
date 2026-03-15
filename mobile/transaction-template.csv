@@ -1,0 +1,11 @@
+date,description,amount,category,merchant,reference,notes
+2026-03-01,Salary March,55000,Income,Company Payroll,SAL-2026-03,Monthly salary credit
+2026-03-02,Swiggy Dinner,-420,Food & Drinks,Swiggy,TXN-1001,Dinner with friends
+2026-03-03,Uber Ride,-185,Transportation,Uber,TXN-1002,Office commute
+2026-03-04,Electricity Bill,-1320,Bills,TNEB,TXN-1003,Monthly electricity bill
+2026-03-05,Amazon Shopping,-999,Shopping,Amazon,TXN-1004,Household items
+2026-03-06,Movie Night,-350,Entertainment,PVR,TXN-1005,Weekend movie
+2026-03-07,Freelance Payment,12000,Income,Client A,TXN-1006,Project payout
+2026-03-08,Grocery Store,-1680,Food & Drinks,Reliance Fresh,TXN-1007,Weekly groceries
+2026-03-09,Mobile Recharge,-299,Bills,Jio,TXN-1008,Monthly prepaid recharge
+2026-03-10,Petrol,-1500,Transportation,Indian Oil,TXN-1009,Fuel refill

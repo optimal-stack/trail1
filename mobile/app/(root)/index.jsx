@@ -1,5 +1,5 @@
-import { SignedIn, SignedOut, useUser } from "@clerk/clerk-expo";
-import { Link, useRouter } from "expo-router";
+import { useUser } from "@clerk/clerk-expo";
+import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { FlatList, RefreshControl, Text, TouchableOpacity, View } from "react-native";
 import { SignOutButton } from "@/components/SignOutButton";
@@ -17,6 +17,7 @@ import NoTransactionsFound from "../../components/NoTransactionsFound";
 import BudgetModal from "../../components/BudgetModal";
 import { CustomAlert } from "../../components/CustomAlert";
 import ThemePicker from "../../components/ThemePicker";
+import { formatCurrencyInr } from "../../lib/localeFormat";
 
 export default function Page() {
   const { user } = useUser();
@@ -29,10 +30,13 @@ export default function Page() {
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [confirmDeleteAllVisible, setConfirmDeleteAllVisible] = useState(false);
   const [overBudgetAlertVisible, setOverBudgetAlertVisible] = useState(false);
-  const [overBudgetAmount, setOverBudgetAmount] = useState("0.00");
+  const [overBudgetAmount, setOverBudgetAmount] = useState(
+    formatCurrencyInr(0, "en"),
+  );
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const previousOverBudgetRef = useRef(false);
+  const overBudgetInitializedRef = useRef(false);
 
   const primaryEmail = useMemo(() => {
     return (
@@ -89,13 +93,34 @@ export default function Page() {
 
   // Check for overspending and show alert
   useEffect(() => {
+    // Wait for initial summary fetch to complete before evaluating transitions.
+    if (isLoading) {
+      return;
+    }
+
+    // Avoid showing the alert on initial summary load/remount.
+    if (!overBudgetInitializedRef.current) {
+      previousOverBudgetRef.current = summary.is_over_budget || false;
+      overBudgetInitializedRef.current = true;
+      return;
+    }
+
     if (summary.is_over_budget && !previousOverBudgetRef.current) {
-      const overspendAmount = (summary.monthly_spending - summary.monthly_budget).toFixed(2);
+      const overspendAmount = formatCurrencyInr(
+        summary.monthly_spending - summary.monthly_budget,
+        i18n.language,
+      );
       setOverBudgetAmount(overspendAmount);
       setOverBudgetAlertVisible(true);
     }
     previousOverBudgetRef.current = summary.is_over_budget || false;
-  }, [summary.is_over_budget, summary.monthly_spending, summary.monthly_budget, t]);
+  }, [
+    isLoading,
+    summary.is_over_budget,
+    summary.monthly_spending,
+    summary.monthly_budget,
+    i18n.language,
+  ]);
 
   const handleDelete = (id) => {
     setPendingDeleteId(id);
@@ -114,83 +139,95 @@ export default function Page() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.content}>
-        {/* HEADER */}
-        <View style={styles.header}>
-          <View style={styles.headerTopRow}>
-            {/* LEFT: logo + welcome */}
-            <View style={styles.headerLeft}>
-              <View style={styles.welcomeContainer}>
-                <Text style={styles.welcomeText}>{t("welcome")},</Text>
-                <Text style={styles.usernameText} numberOfLines={1} ellipsizeMode="tail">
-                  {displayFirstName}
-                </Text>
-              </View>
-            </View>
-
-            {/* RIGHT: quick actions */}
-            <View style={styles.headerRight}>
-              <TouchableOpacity
-                style={styles.logoutButton}
-                onPress={() => setThemePickerVisible(true)}
-              >
-                <Ionicons name="color-palette-outline" size={20} color={colors.primary} />
-              </TouchableOpacity>
-              <LanguagePicker />
-              <SignOutButton />
-            </View>
-          </View>
-
-          <TouchableOpacity style={styles.addButtonWide} onPress={() => router.push("/create")}>
-            <Ionicons name="add" size={20} color="#FFF" />
-            <Text style={styles.addButtonWideText}>{t("add")}</Text>
-          </TouchableOpacity>
-        </View>
-
-        <BalanceCard
-          summary={summary}
-          onSetBudget={() => setBudgetModalVisible(true)}
-        />
-
-        <View style={styles.transactionsHeaderContainer}>
-          <Text style={styles.sectionTitle}>{t("recentTransactions")}</Text>
-          <View style={styles.transactionsActions}>
-            <TouchableOpacity
-              onPress={() => router.push("/analytics")}
-            >
-              <Ionicons name="analytics" size={22} color={colors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={exportTransactionsPdf}>
-              <Ionicons name="download-outline" size={22} color={colors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleDeleteAll}
-              disabled={!transactions || transactions.length === 0}
-            >
-              <Ionicons
-                name="trash-outline"
-                size={22}
-                color={(!transactions || transactions.length === 0) ? colors.textLight : colors.expense}
-              />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-
       {/* FlatList is a performant way to render long lists in React Native. */}
       {/* it renders items lazily — only those on the screen. */}
       <FlatList
         style={styles.transactionsList}
         contentContainerStyle={styles.transactionsListContent}
         data={transactions}
+        ListHeaderComponent={
+          <View style={styles.content}>
+            {/* HEADER */}
+            <View style={styles.header}>
+              <View style={styles.headerTopRow}>
+                {/* LEFT: logo + welcome */}
+                <View style={styles.headerLeft}>
+                  <View style={styles.welcomeContainer}>
+                    <Text style={styles.welcomeText}>{t("welcome")},</Text>
+                    <Text style={styles.usernameText} numberOfLines={1} ellipsizeMode="tail">
+                      {displayFirstName}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* RIGHT: quick actions */}
+                <View style={styles.headerRight}>
+                  <TouchableOpacity
+                    style={styles.logoutButton}
+                    onPress={() => setThemePickerVisible(true)}
+                  >
+                    <Ionicons name="color-palette-outline" size={20} color={colors.primary} />
+                  </TouchableOpacity>
+                  <LanguagePicker />
+                  <SignOutButton />
+                </View>
+              </View>
+
+              <TouchableOpacity style={styles.addButtonWide} onPress={() => router.push("/create")}>
+                <Ionicons name="add" size={20} color="#FFF" />
+                <Text style={styles.addButtonWideText}>{t("add")}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <BalanceCard
+              summary={summary}
+              onSetBudget={() => setBudgetModalVisible(true)}
+            />
+
+            <View style={styles.transactionsHeaderContainer}>
+              <Text style={styles.sectionTitle}>{t("recentTransactions")}</Text>
+              <View style={styles.transactionsActions}>
+                <TouchableOpacity
+                  onPress={() => router.push("/analytics")}
+                >
+                  <Ionicons name="analytics" size={22} color={colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => router.push("/fixed-deposits")}
+                >
+                  <Ionicons name="hourglass-outline" size={22} color={colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={exportTransactionsPdf}>
+                  <Ionicons name="download-outline" size={22} color={colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleDeleteAll}
+                  disabled={!transactions || transactions.length === 0}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={22}
+                    color={(!transactions || transactions.length === 0) ? colors.textLight : colors.expense}
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        }
         renderItem={({ item }) => (
-          <TransactionItem
-            item={item}
-            onDelete={handleDelete}
-            onPress={(transaction) => router.push(`/transaction-detail?id=${transaction.id}`)}
-          />
+          <View style={styles.transactionRowWrapper}>
+            <TransactionItem
+              item={item}
+              onDelete={handleDelete}
+              onPress={(transaction) => router.push(`/transaction-detail?id=${transaction.id}`)}
+            />
+          </View>
         )}
-        ListEmptyComponent={<NoTransactionsFound />}
+        ListEmptyComponent={
+          <View style={styles.transactionRowWrapper}>
+            <NoTransactionsFound />
+          </View>
+        }
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       />
@@ -245,8 +282,11 @@ export default function Page() {
         type="warning"
         title={t("budgetExceeded") || "Budget Exceeded!"}
         message={
-          t("budgetExceededMessage") ||
-          `You have exceeded your monthly budget by Rs ${overBudgetAmount}. Please review your spending.`
+          t("budgetExceededAmountMessage", {
+            amount: overBudgetAmount,
+            defaultValue:
+              "You have exceeded your monthly budget by {{amount}}. Please review your spending.",
+          })
         }
         primaryLabel={t("ok") || "OK"}
         onPrimary={() => setOverBudgetAlertVisible(false)}

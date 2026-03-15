@@ -5,6 +5,8 @@ import { createStyles } from "../assets/styles/home.styles";
 import { useTheme } from "../context/ThemeContext";
 import { formatDate } from "../lib/utils";
 import { Swipeable } from "react-native-gesture-handler";
+import { useTranslation } from "react-i18next";
+import { formatCurrencyInr } from "../lib/localeFormat";
 
 const CATEGORY_ICONS = {
   "Food & Drinks": "fast-food",
@@ -17,11 +19,14 @@ const CATEGORY_ICONS = {
 };
 
 export const TransactionItem = ({ item, onDelete, onPress }) => {
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const isIncome = parseFloat(item.amount) > 0;
-  const statusText = isIncome ? "Credited" : "Debited";
+  const statusText = isIncome
+    ? t("credited", { defaultValue: "Credited" })
+    : t("debited", { defaultValue: "Debited" });
   const iconName = CATEGORY_ICONS[item.category] || "pricetag-outline";
 
   return (
@@ -98,7 +103,8 @@ export const TransactionItem = ({ item, onDelete, onPress }) => {
               ]}
               numberOfLines={1}
             >
-              {isIncome ? "+" : "-"}Rs {Math.abs(parseFloat(item.amount)).toFixed(2)}
+              {isIncome ? "+" : "-"}
+              {formatCurrencyInr(Math.abs(parseFloat(item.amount)), i18n.language)}
             </Text>
             <Text style={styles.transactionDate} numberOfLines={1}>
               {formatDate(item.created_at)}

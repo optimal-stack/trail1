@@ -4,9 +4,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { useBudget } from "../hooks/useBudget";
 import { useTranslation } from "react-i18next";
+import { formatCurrencyInr } from "../lib/localeFormat";
 
 export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const { budget, setMonthlyBudget, fetchBudget, isLoading } = useBudget(userId);
   const [amount, setAmount] = useState("");
@@ -123,7 +124,7 @@ export default function BudgetModal({ userId, visible, onClose, onBudgetSet }) {
                 fontStyle: "italic",
               }}
             >
-              {t("currentBudget") || "Current budget"}: Rs {monthlyBudget.toFixed(2)}
+              {t("currentBudget") || "Current budget"}: {formatCurrencyInr(monthlyBudget, i18n.language)}
             </Text>
           )}
 
