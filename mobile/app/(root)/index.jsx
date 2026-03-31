@@ -7,7 +7,6 @@ import { useTransactions } from "../../hooks/useTransactions";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import LanguagePicker from "../../components/LanguagePicker";
-import PageLoader from "../../components/PageLoader";
 import { createStyles } from "../../assets/styles/home.styles";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../context/ThemeContext";
@@ -18,6 +17,9 @@ import BudgetModal from "../../components/BudgetModal";
 import { CustomAlert } from "../../components/CustomAlert";
 import ThemePicker from "../../components/ThemePicker";
 import { formatCurrencyInr } from "../../lib/localeFormat";
+import { useWallet } from "../../context/WalletContext";
+import { useWallets } from "../../hooks/useWallets";
+import { buildMemberInitialsMap } from "../../lib/transferTitle";
 
 export default function Page() {
   const { user } = useUser();
@@ -35,8 +37,11 @@ export default function Page() {
   );
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const { t, i18n } = useTranslation();
+  const { selectedWallet, setSelectedWallet } = useWallet();
   const previousOverBudgetRef = useRef(false);
   const overBudgetInitializedRef = useRef(false);
+  const hasFocusedOnceRef = useRef(false);
+  const { wallets, membersBundle, fetchWallets, fetchWalletMembers } = useWallets(user?.id);
 
   const primaryEmail = useMemo(() => {
     return (
@@ -71,7 +76,19 @@ export default function Page() {
     deleteTransaction,
     exportTransactionsPdf,
     deleteAllTransactions,
-  } = useTransactions(user?.id, primaryEmail);
+  } = useTransactions(user?.id, primaryEmail, selectedWallet?.id || null);
+
+  useEffect(() => {
+    if (!user?.id) return;
+
+    fetchWallets()
+      .then((items) => {
+        if (!selectedWallet && Array.isArray(items) && items.length > 0) {
+          setSelectedWallet(items[0]);
+        }
+      })
+      .catch(() => {});
+  }, [user?.id, fetchWallets, selectedWallet, setSelectedWallet]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -82,6 +99,12 @@ export default function Page() {
   useFocusEffect(
     useCallback(() => {
       if (!user?.id) return;
+
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+
       loadData({ showLoader: false });
     }, [user?.id, loadData])
   );
@@ -90,6 +113,19 @@ export default function Page() {
     if (!user?.id) return;
     loadData();
   }, [user?.id, loadData]);
+
+  useEffect(() => {
+    if (!selectedWallet?.id) return;
+    fetchWalletMembers(selectedWallet.id).catch(() => {});
+  }, [selectedWallet?.id, fetchWalletMembers]);
+
+  const memberInitialsByUserId = useMemo(() => {
+    return buildMemberInitialsMap(
+      membersBundle?.members,
+      user?.id,
+      primaryEmail,
+    );
+  }, [membersBundle?.members, user?.id, primaryEmail]);
 
   // Check for overspending and show alert
   useEffect(() => {
@@ -134,8 +170,6 @@ export default function Page() {
 
     setConfirmDeleteAllVisible(true);
   };
-
-  if (isLoading && !refreshing) return <PageLoader />;
 
   return (
     <View style={styles.container}>
@@ -184,33 +218,96 @@ export default function Page() {
               onSetBudget={() => setBudgetModalVisible(true)}
             />
 
-            <View style={styles.transactionsHeaderContainer}>
-              <Text style={styles.sectionTitle}>{t("recentTransactions")}</Text>
-              <View style={styles.transactionsActions}>
+            <View style={styles.quickActionsContainer}>
+              <Text style={styles.quickActionsTitle}>
+                {t("quickActions", { defaultValue: "Quick Actions" })}
+              </Text>
+
+              <View style={styles.transactionsActionsRow}>
                 <TouchableOpacity
+                  style={styles.quickActionButton}
                   onPress={() => router.push("/analytics")}
                 >
-                  <Ionicons name="analytics" size={22} color={colors.primary} />
+                  <Ionicons name="analytics" size={18} color={colors.primary} />
+                  <Text style={styles.quickActionText}>
+                    {t("analytics", { defaultValue: "Analytics" })}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  style={styles.quickActionButton}
                   onPress={() => router.push("/fixed-deposits")}
                 >
-                  <Ionicons name="hourglass-outline" size={22} color={colors.primary} />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={exportTransactionsPdf}>
-                  <Ionicons name="download-outline" size={22} color={colors.primary} />
+                  <Ionicons name="hourglass-outline" size={18} color={colors.primary} />
+                  <Text style={styles.quickActionText}>
+                    {t("fixedDeposits", { defaultValue: "FD" })}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  onPress={handleDeleteAll}
-                  disabled={!transactions || transactions.length === 0}
+                  style={styles.quickActionButton}
+                  onPress={() => router.push("/goals")}
                 >
-                  <Ionicons
-                    name="trash-outline"
-                    size={22}
-                    color={(!transactions || transactions.length === 0) ? colors.textLight : colors.expense}
-                  />
+                  <Ionicons name="flag-outline" size={18} color={colors.primary} />
+                  <Text style={styles.quickActionText}>
+                    {t("goalsTracker", { defaultValue: "Goals" })}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.quickActionButton}
+                  onPress={() => router.push("/bill-reminders")}
+                >
+                  <Ionicons name="notifications-outline" size={18} color={colors.primary} />
+                  <Text style={styles.quickActionText}>
+                    {t("billReminders", { defaultValue: "Bills" })}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.quickActionButton}
+                  onPress={() => router.push("/family-wallet")}
+                >
+                  <Ionicons name="people-outline" size={18} color={colors.primary} />
+                  <Text style={styles.quickActionText}>
+                    {t("familyWallet", { defaultValue: "Family" })}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.quickActionButton}
+                  onPress={exportTransactionsPdf}
+                >
+                  <Ionicons name="download-outline" size={18} color={colors.primary} />
+                  <Text style={styles.quickActionText}>
+                    {t("exportPdf", { defaultValue: "Export" })}
+                  </Text>
                 </TouchableOpacity>
               </View>
+            </View>
+
+            <View style={styles.transactionsActionsDeleteWrap}>
+              <TouchableOpacity
+                style={[
+                  styles.quickActionDeleteButton,
+                  (!transactions || transactions.length === 0) && styles.quickActionDisabled,
+                ]}
+                onPress={handleDeleteAll}
+                disabled={!transactions || transactions.length === 0}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={18}
+                  color={(!transactions || transactions.length === 0) ? colors.textLight : colors.expense}
+                />
+                <Text
+                  style={[
+                    styles.quickActionDeleteText,
+                    (!transactions || transactions.length === 0) && styles.quickActionDisabledText,
+                  ]}
+                >
+                  {t("deleteAllTransactions", { defaultValue: "Delete all" })}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.transactionsHeaderContainer}>
+              <Text style={styles.sectionTitle}>{t("recentTransactions")}</Text>
             </View>
           </View>
         }
@@ -220,6 +317,7 @@ export default function Page() {
               item={item}
               onDelete={handleDelete}
               onPress={(transaction) => router.push(`/transaction-detail?id=${transaction.id}`)}
+              memberInitialsByUserId={memberInitialsByUserId}
             />
           </View>
         )}

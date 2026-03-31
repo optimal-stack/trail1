@@ -49,7 +49,8 @@ const fetchJsonWithTimeoutAndRetry = async (
   throw lastError;
 };
 
-export const useTransactions = (userId, userEmail) => {
+export const useTransactions = (userId, userEmail, walletId = null) => {
+  const RECENT_TRANSACTIONS_LIMIT = 150;
   const [transactions, setTransactions] = useState([]);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [summary, setSummary] = useState({
@@ -82,14 +83,15 @@ export const useTransactions = (userId, userEmail) => {
   // useCallback is used for performance reasons, it will memoize the function
   const fetchTransactions = useCallback(async () => {
     try {
-      const data = await fetchJsonWithTimeoutAndRetry(
-        `${API_URL}/transactions/${userId}`,
-        {
-          timeoutMs: 30000,
-          retries: 1,
-          retryDelayMs: 1200,
-        },
-      );
+      const txUrl = walletId
+        ? `${API_URL}/transactions/${userId}?wallet_id=${encodeURIComponent(walletId)}&limit=${RECENT_TRANSACTIONS_LIMIT}`
+        : `${API_URL}/transactions/${userId}?limit=${RECENT_TRANSACTIONS_LIMIT}`;
+      const data = await fetchJsonWithTimeoutAndRetry(txUrl, {
+        // Keep first screen responsive: fail fast on cold starts.
+        timeoutMs: hasLoadedOnce ? 12000 : 6500,
+        retries: hasLoadedOnce ? 1 : 0,
+        retryDelayMs: 800,
+      });
       animateNext();
       setTransactions(data);
     } catch (error) {
@@ -112,18 +114,19 @@ export const useTransactions = (userId, userEmail) => {
         console.error("Error fetching transactions:", error);
       }
     }
-  }, [userId, hasLoadedOnce]);
+  }, [userId, hasLoadedOnce, walletId]);
 
   const fetchSummary = useCallback(async () => {
     try {
-      const data = await fetchJsonWithTimeoutAndRetry(
-        `${API_URL}/transactions/summary/${userId}`,
-        {
-          timeoutMs: 30000,
-          retries: 1,
-          retryDelayMs: 1200,
-        },
-      );
+      const summaryUrl = walletId
+        ? `${API_URL}/transactions/summary/${userId}?wallet_id=${encodeURIComponent(walletId)}`
+        : `${API_URL}/transactions/summary/${userId}`;
+      const data = await fetchJsonWithTimeoutAndRetry(summaryUrl, {
+        // Summary should not block startup; keep timeout short.
+        timeoutMs: hasLoadedOnce ? 10000 : 5500,
+        retries: hasLoadedOnce ? 1 : 0,
+        retryDelayMs: 800,
+      });
       setSummary(data);
     } catch (error) {
       if (error.name === "AbortError") {
@@ -134,7 +137,7 @@ export const useTransactions = (userId, userEmail) => {
         console.error("Error fetching summary:", error);
       }
     }
-  }, [userId]);
+  }, [userId, hasLoadedOnce, walletId]);
 
   const loadData = useCallback(
     async (options = {}) => {
@@ -144,8 +147,8 @@ export const useTransactions = (userId, userEmail) => {
       const showLoader = options.showLoader ?? !hasLoadedOnce;
       if (showLoader) setIsLoading(true);
       try {
-        // can be run in parallel
-        await Promise.all([fetchTransactions(), fetchSummary()]);
+        // Run in parallel but avoid extending startup due to one slow endpoint.
+        await Promise.allSettled([fetchTransactions(), fetchSummary()]);
       } catch (error) {
         console.error("Error loading data:", error);
       } finally {
@@ -181,7 +184,11 @@ export const useTransactions = (userId, userEmail) => {
       animateNext();
       setTransactions([]);
 
-      const response = await fetch(`${API_URL}/transactions/user/${userId}`, {
+      const deleteAllUrl = walletId
+        ? `${API_URL}/transactions/user/${userId}?wallet_id=${encodeURIComponent(walletId)}`
+        : `${API_URL}/transactions/user/${userId}`;
+
+      const response = await fetch(deleteAllUrl, {
         method: "DELETE",
       });
       if (!response.ok) {
@@ -210,6 +217,9 @@ export const useTransactions = (userId, userEmail) => {
 
     const baseUrl = `${API_URL}/transactions/${userId}/export/pdf`;
     const query = [];
+    if (walletId) {
+      query.push(`wallet_id=${encodeURIComponent(walletId)}`);
+    }
     if (userEmail) {
       query.push(`email=${encodeURIComponent(userEmail)}`);
     }
@@ -235,7 +245,7 @@ export const useTransactions = (userId, userEmail) => {
         Alert.alert("Error", "Unable to export PDF. Please try again.");
       }
     }
-  }, [userId, userEmail]);
+  }, [userId, userEmail, walletId]);
 
   return {
     transactions,

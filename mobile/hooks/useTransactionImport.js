@@ -29,7 +29,7 @@ export const useTransactionImport = () => {
     return { data, rawText };
   };
 
-  const fallbackToSingleCreate = async ({ userId, transactions }) => {
+  const fallbackToSingleCreate = async ({ userId, walletId, transactions }) => {
     let insertedCount = 0;
     let invalidCount = 0;
     const inserted = [];
@@ -45,6 +45,7 @@ export const useTransactionImport = () => {
           },
           body: JSON.stringify({
             user_id: userId,
+            wallet_id: walletId || null,
             title: tx.title,
             amount: tx.amount,
             category: tx.category,
@@ -87,7 +88,13 @@ export const useTransactionImport = () => {
   };
 
   const importTransactions = useCallback(
-    async ({ userId, transactions, source = "csv", idempotencyKey = null }) => {
+    async ({
+      userId,
+      walletId = null,
+      transactions,
+      source = "csv",
+      idempotencyKey = null,
+    }) => {
       if (!userId) {
         throw new Error("userId is required for import");
       }
@@ -105,6 +112,7 @@ export const useTransactionImport = () => {
           },
           body: JSON.stringify({
             user_id: userId,
+            wallet_id: walletId || null,
             source,
             idempotency_key: idempotencyKey,
             transactions,
@@ -121,6 +129,7 @@ export const useTransactionImport = () => {
         ) {
           const fallbackResult = await fallbackToSingleCreate({
             userId,
+            walletId,
             transactions,
           });
 

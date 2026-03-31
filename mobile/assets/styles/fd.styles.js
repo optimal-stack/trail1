@@ -84,6 +84,20 @@ export const createStyles = (colors) =>
       padding: 14,
       gap: 10,
     },
+    emiCard: {
+      backgroundColor: colors.card,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 14,
+      gap: 10,
+    },
+    emiHintText: {
+      color: colors.textLight,
+      fontSize: 12,
+      lineHeight: 18,
+      marginTop: -2,
+    },
     addCardTitle: {
       color: colors.text,
       fontSize: 15,
@@ -146,6 +160,25 @@ export const createStyles = (colors) =>
       color: colors.text,
       fontWeight: "700",
       fontSize: 14,
+    },
+    emiActionButton: {
+      flex: 1,
+      minHeight: 42,
+      flexDirection: "row",
+      gap: 6,
+    },
+    emiResultGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+    },
+    emiResultTile: {
+      width: "48%",
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      padding: 10,
+      backgroundColor: colors.background,
     },
     sectionTitle: {
       color: colors.text,

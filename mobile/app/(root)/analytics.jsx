@@ -29,7 +29,8 @@ import {
 // Compute a safe chart width to avoid NaN/negative values used by the chart lib
 const windowDims = Dimensions.get("window");
 const screenWidth = windowDims && windowDims.width ? windowDims.width : 360;
-const chartWidth = Math.max(200, Math.floor(screenWidth - 40));
+const chartWidth = Math.max(200, Math.floor(screenWidth - 84));
+const pieChartWidth = 220;
 
 const PERIODS = [
   { labelKey: "periodWeek", value: "week" },
@@ -500,19 +501,33 @@ export default function AnalyticsScreen() {
                   <Ionicons name="pie-chart" size={18} color={colors.text} /> {t("spendingByCategory") || "Spending by category"}
                 </Text>
                 <View style={styles.chartContainer}>
-                  <PieChart
-                    data={analyticsView.pieData}
-                    width={chartWidth}
-                    height={220}
-                    chartConfig={{
-                      ...chartConfig,
-                      color: () => "transparent",
-                    }}
-                    accessor="population"
-                    backgroundColor="transparent"
-                    paddingLeft="15"
-                    hasLegend
-                  />
+                  <View style={styles.pieChartArea}>
+                    <PieChart
+                      data={analyticsView.pieData}
+                      width={pieChartWidth}
+                      height={220}
+                      chartConfig={{
+                        ...chartConfig,
+                        color: () => "transparent",
+                      }}
+                      accessor="population"
+                      backgroundColor="transparent"
+                      paddingLeft="40"
+                      hasLegend={false}
+                      style={styles.pieChartCanvas}
+                    />
+                  </View>
+
+                  <View style={styles.pieLegendWrap}>
+                    {analyticsView.pieData.map((item, index) => (
+                      <View key={`${item.name}-${index}`} style={styles.pieLegendItem}>
+                        <View style={[styles.pieLegendSwatch, { backgroundColor: item.color }]} />
+                        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.pieLegendText}>
+                          {index + 1}. {item.name}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 </View>
               </View>
             )}

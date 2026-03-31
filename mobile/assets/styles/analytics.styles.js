@@ -259,6 +259,39 @@ export const createStyles = (colors) =>
       marginVertical: 8,
       borderRadius: 16,
     },
+    pieChartArea: {
+      alignItems: "center",
+      justifyContent: "center",
+      width: "100%",
+      overflow: "visible",
+    },
+    pieChartCanvas: {
+      alignSelf: "center",
+      marginLeft: 16,
+    },
+    pieLegendWrap: {
+      marginTop: 8,
+      width: "100%",
+      gap: 8,
+    },
+    pieLegendItem: {
+      width: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    pieLegendSwatch: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      marginRight: 8,
+    },
+    pieLegendText: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 12,
+      color: colors.text,
+      fontWeight: "500",
+    },
     insightCard: {
       backgroundColor: colors.card,
       borderRadius: 16,

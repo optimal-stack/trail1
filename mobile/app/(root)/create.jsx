@@ -24,7 +24,9 @@ import {
   parseTransactionsFromCsv,
   parseTransactionsFromSpreadsheet,
 } from "../../lib/csvImport";
+import { parseSmartEntryText } from "../../lib/smartEntryParser";
 import ImportPreviewModal from "../../components/ImportPreviewModal";
+import { useWallet } from "../../context/WalletContext";
 
 const CATEGORIES = [
   { id: "food", name: "Food & Drinks", icon: "fast-food" },
@@ -34,18 +36,6 @@ const CATEGORIES = [
   { id: "bills", name: "Bills", icon: "receipt" },
   { id: "income", name: "Income", icon: "cash" },
   { id: "other", name: "Other", icon: "ellipsis-horizontal" },
-];
-
-const FESTIVALS = [
-  "None",
-  "Diwali",
-  "Durga Puja",
-  "Eid",
-  "Christmas",
-  "Pongal",
-  "Onam",
-  "Navratri",
-  "Holi",
 ];
 
 const categoryLabelKey = {
@@ -58,25 +48,19 @@ const categoryLabelKey = {
   Other: "categoryOther",
 };
 
-const festivalLabelKey = {
-  None: "festivalNone",
-  Diwali: "festivalDiwali",
-  "Durga Puja": "festivalDurgaPuja",
-  Eid: "festivalEid",
-  Christmas: "festivalChristmas",
-  Pongal: "festivalPongal",
-  Onam: "festivalOnam",
-  Navratri: "festivalNavratri",
-  Holi: "festivalHoli",
-};
-
 const CreateScreen = () => {
   const router = useRouter();
   const { user } = useUser();
   const { t } = useTranslation();
+  const { selectedWallet } = useWallet();
   const { colors } = useTheme();
   const { importTransactions, isImporting } = useTransactionImport();
-  const { categorizeTransaction, categorizeTransactionsBatch, parseReceiptText } = useAiAssistant();
+  const {
+    categorizeTransaction,
+    categorizeTransactionsBatch,
+    parseReceiptText,
+    parseBankStatementPdf,
+  } = useAiAssistant();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [title, setTitle] = useState("");
@@ -84,7 +68,6 @@ const CreateScreen = () => {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [isExpense, setIsExpense] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedFestival, setSelectedFestival] = useState("None");
   const [successVisible, setSuccessVisible] = useState(false);
   const [importPreviewVisible, setImportPreviewVisible] = useState(false);
   const [importValidRows, setImportValidRows] = useState([]);
@@ -98,10 +81,8 @@ const CreateScreen = () => {
   const [inlineAlertType, setInlineAlertType] = useState("warning");
   const [inlineAlertTitle, setInlineAlertTitle] = useState("");
   const [inlineAlertMessage, setInlineAlertMessage] = useState("");
-  const [isAiSuggestingCategory, setIsAiSuggestingCategory] = useState(false);
-  const [aiSuggestion, setAiSuggestion] = useState(null);
-  const [receiptText, setReceiptText] = useState("");
-  const [isReceiptParsing, setIsReceiptParsing] = useState(false);
+  const [smartEntryText, setSmartEntryText] = useState("");
+  const [isSmartParsing, setIsSmartParsing] = useState(false);
 
   const showInlineAlert = (type, titleText, messageText) => {
     setInlineAlertType(type);
@@ -112,9 +93,6 @@ const CreateScreen = () => {
 
   const getCategoryLabel = (name) =>
     t(categoryLabelKey[name] || "categoryOther", { defaultValue: name || "Other" });
-
-  const getFestivalLabel = (name) =>
-    t(festivalLabelKey[name] || "festivalNone", { defaultValue: name || "None" });
 
   const applyAiBatchCategories = async (validRows) => {
     const payload = validRows.map((row) => ({
@@ -158,55 +136,6 @@ const CreateScreen = () => {
     });
   };
 
-  const handleSuggestCategory = async () => {
-    if (!title.trim()) {
-      showInlineAlert(
-        "warning",
-        t("aiSuggestionTitle", { defaultValue: "AI suggestion" }),
-        t("enterTransactionTitleFirst", { defaultValue: "Enter transaction title first." }),
-      );
-      return;
-    }
-
-    setIsAiSuggestingCategory(true);
-    try {
-      const numericAmount = Number(amount);
-      const signedAmount = Number.isFinite(numericAmount)
-        ? isExpense
-          ? -Math.abs(numericAmount)
-          : Math.abs(numericAmount)
-        : null;
-
-      const suggestion = await categorizeTransaction({
-        title,
-        amount: signedAmount,
-        currentCategory: selectedCategory || null,
-      });
-
-      if (!suggestion) {
-        showInlineAlert(
-          "warning",
-          t("aiSuggestionUnavailable", { defaultValue: "AI suggestion unavailable" }),
-          t("aiSuggestionUnavailableMessage", {
-            defaultValue: "Could not get category suggestion right now.",
-          }),
-        );
-        return;
-      }
-
-      setAiSuggestion(suggestion);
-
-      if (
-        (!selectedCategory || selectedCategory.toLowerCase() === "other") &&
-        Number(suggestion.confidence) >= 0.7
-      ) {
-        setSelectedCategory(suggestion.category);
-      }
-    } finally {
-      setIsAiSuggestingCategory(false);
-    }
-  };
-
   const handleImportCsv = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -225,23 +154,54 @@ const CreateScreen = () => {
       const fileName = String(file.name || "").trim();
       const extension = fileName.split(".").pop()?.toLowerCase() || "";
 
-      if (!["csv", "xls", "xlsx"].includes(extension)) {
+      if (!["csv", "xls", "xlsx", "pdf"].includes(extension)) {
         setUnsupportedFileAlertVisible(true);
         return;
       }
 
-      const parsed =
-        extension === "csv"
-          ? parseTransactionsFromCsv(
-              await FileSystem.readAsStringAsync(file.uri, {
-                encoding: "utf8",
-              }),
-            )
-          : parseTransactionsFromSpreadsheet(
-              await FileSystem.readAsStringAsync(file.uri, {
-                encoding: "base64",
-              }),
-            );
+      let parsed = null;
+
+      if (extension === "csv") {
+        parsed = parseTransactionsFromCsv(
+          await FileSystem.readAsStringAsync(file.uri, {
+            encoding: "utf8",
+          }),
+        );
+      } else if (extension === "xls" || extension === "xlsx") {
+        parsed = parseTransactionsFromSpreadsheet(
+          await FileSystem.readAsStringAsync(file.uri, {
+            encoding: "base64",
+          }),
+        );
+      } else if (extension === "pdf") {
+        const base64Pdf = await FileSystem.readAsStringAsync(file.uri, {
+          encoding: "base64",
+        });
+
+        const pdfParsed = await parseBankStatementPdf(base64Pdf, fileName);
+        if (!pdfParsed) {
+          showInlineAlert(
+            "warning",
+            t("importError", { defaultValue: "Import error" }),
+            t("pdfParseFailed", {
+              defaultValue:
+                "Could not parse this PDF statement. Try a text-based bank statement PDF.",
+            }),
+          );
+          return;
+        }
+
+        parsed = pdfParsed;
+      }
+
+      if (!parsed) {
+        showInlineAlert(
+          "warning",
+          t("importError", { defaultValue: "Import error" }),
+          t("failedReadCsv", { defaultValue: "Failed to read file" }),
+        );
+        return;
+      }
 
       if (parsed.message) {
         Alert.alert(t("invalidCsv", { defaultValue: "Invalid CSV" }), parsed.message);
@@ -249,11 +209,17 @@ const CreateScreen = () => {
       }
 
       if (!parsed.validRows.length) {
-        Alert.alert(
-          t("noValidRows", { defaultValue: "No valid rows" }),
+        const invalidCount = Array.isArray(parsed.invalidRows)
+          ? parsed.invalidRows.length
+          : 0;
+
+        showInlineAlert(
+          "warning",
+          t("noValidRows", { defaultValue: "No valid rows to import" }),
           t("noValidRowsMessage", {
-            defaultValue: "CSV parsed successfully, but no valid rows were found for import.",
-          }),
+            defaultValue:
+              "We parsed the file, but none of the rows were valid. Check amount/date/title columns and try again.",
+          }) + (invalidCount > 0 ? ` (${invalidCount} invalid rows)` : ""),
         );
         return;
       }
@@ -272,48 +238,100 @@ const CreateScreen = () => {
     }
   };
 
-  const handleParseReceiptText = async () => {
-    const text = String(receiptText || "").trim();
+  const handleSmartAutofill = async () => {
+    const text = String(smartEntryText || "").trim();
     if (!text) {
       showInlineAlert(
         "warning",
-        t("receiptParser", { defaultValue: "Receipt parser" }),
-        t("receiptParserPasteFirst", { defaultValue: "Paste OCR text from receipt first." }),
+        t("smartQuickEntry", { defaultValue: "Smart quick entry" }),
+        t("quickEntryPasteFirst", {
+          defaultValue: "Paste bank SMS, notification, or receipt OCR text first.",
+        }),
       );
       return;
     }
 
-    setIsReceiptParsing(true);
+    setIsSmartParsing(true);
     try {
-      const parsed = await parseReceiptText(text);
-      if (!parsed) {
+      const smartParsed = parseSmartEntryText(text);
+
+      if (smartParsed?.amount) {
+        setAmount(String(smartParsed.amount));
+        setIsExpense(Boolean(smartParsed.isExpense));
+        setTitle(smartParsed.title || title);
+        setSelectedCategory(smartParsed.category || selectedCategory || "Other");
+
+        const shouldTryAiCategory =
+          !smartParsed.category ||
+          smartParsed.category.toLowerCase() === "other" ||
+          !selectedCategory;
+
+        if (shouldTryAiCategory && smartParsed.title) {
+          const signedAmount = smartParsed.isExpense
+            ? -Math.abs(Number(smartParsed.amount))
+            : Math.abs(Number(smartParsed.amount));
+
+          const suggestion = await categorizeTransaction({
+            title: smartParsed.title,
+            amount: signedAmount,
+            currentCategory: smartParsed.category || selectedCategory || null,
+          });
+
+          if (suggestion?.category) {
+            if (Number(suggestion.confidence) >= 0.65) {
+              setSelectedCategory(suggestion.category);
+            }
+          }
+        }
+
         showInlineAlert(
-          "warning",
-          t("receiptParser", { defaultValue: "Receipt parser" }),
-          t("receiptParserUnavailable", { defaultValue: "Could not parse receipt right now." }),
+          "success",
+          t("smartQuickEntry", { defaultValue: "Smart quick entry" }),
+          t("quickEntryAutofilled", {
+            defaultValue: "Fields auto-filled. Review and tap Save.",
+          }),
         );
         return;
       }
 
-      if (parsed.merchant) {
-        setTitle(parsed.merchant);
+      const receiptParsed = await parseReceiptText(text);
+      if (!receiptParsed) {
+        showInlineAlert(
+          "warning",
+          t("smartQuickEntry", { defaultValue: "Smart quick entry" }),
+          t("receiptParserUnavailable", {
+            defaultValue:
+              "No valid details were found in this text. Paste clearer merchant and amount lines.",
+          }),
+        );
+        return;
       }
 
-      if (Number.isFinite(Number(parsed.amount)) && Number(parsed.amount) > 0) {
+      if (receiptParsed.merchant) {
+        setTitle(receiptParsed.merchant);
+      }
+
+      if (
+        Number.isFinite(Number(receiptParsed.amount)) &&
+        Number(receiptParsed.amount) > 0
+      ) {
         setIsExpense(true);
-        setAmount(String(parsed.amount));
+        setAmount(String(receiptParsed.amount));
       }
 
-      if (parsed.suggested_category) {
-        setSelectedCategory(parsed.suggested_category);
+      if (receiptParsed.suggested_category) {
+        setSelectedCategory(receiptParsed.suggested_category);
       }
 
-      setAiSuggestion({
-        category: parsed.suggested_category || "Other",
-        confidence: Number(parsed.confidence) || 0,
-      });
+      showInlineAlert(
+        "success",
+        t("smartQuickEntry", { defaultValue: "Smart quick entry" }),
+        t("quickEntryAutofilled", {
+          defaultValue: "Fields auto-filled. Review and tap Save.",
+        }),
+      );
     } finally {
-      setIsReceiptParsing(false);
+      setIsSmartParsing(false);
     }
   };
 
@@ -329,6 +347,7 @@ const CreateScreen = () => {
 
       const response = await importTransactions({
         userId: user.id,
+        walletId: selectedWallet?.id || null,
         source: "csv",
         idempotencyKey,
         transactions: payload,
@@ -390,10 +409,10 @@ const CreateScreen = () => {
         },
         body: JSON.stringify({
           user_id: user.id,
+          wallet_id: selectedWallet?.id || null,
           title: title.trim(),
           amount: formattedAmount,
           category: selectedCategory,
-          festival: selectedFestival === "None" ? null : selectedFestival,
         }),
       });
 
@@ -453,7 +472,9 @@ const CreateScreen = () => {
             <Text style={styles.importStubButtonText}>
               {isImporting
                 ? t("importing", { defaultValue: "Importing..." })
-                : t("importFromCsv", { defaultValue: "Import from CSV" })}
+                : t("importFromCsv", {
+                    defaultValue: "Import from CSV / Excel / PDF",
+                  })}
             </Text>
           </TouchableOpacity>
 
@@ -517,71 +538,40 @@ const CreateScreen = () => {
             placeholder={t("transactionTitle")}
             placeholderTextColor={colors.textLight}
             value={title}
-            onChangeText={(value) => {
-              setTitle(value);
-              if (aiSuggestion) setAiSuggestion(null);
-            }}
+            onChangeText={setTitle}
           />
         </View>
 
-          <View style={styles.aiAssistRow}>
-            <TouchableOpacity
-              style={[
-                styles.aiSuggestButton,
-                isAiSuggestingCategory && styles.saveButtonDisabled,
-              ]}
-              onPress={handleSuggestCategory}
-              disabled={isAiSuggestingCategory}
-            >
-              <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
-              <Text style={styles.aiSuggestButtonText}>
-                {isAiSuggestingCategory
-                  ? t("thinking", { defaultValue: "Thinking..." })
-                  : t("suggestCategoryWithAi", { defaultValue: "Suggest category with AI" })}
-              </Text>
-            </TouchableOpacity>
-
-            {aiSuggestion ? (
-              <View style={styles.aiSuggestionCard}>
-                <Text style={styles.aiSuggestionText}>
-                  {t("aiLabel", { defaultValue: "AI" })}: {getCategoryLabel(aiSuggestion.category)} ({Math.round((Number(aiSuggestion.confidence) || 0) * 100)}%)
-                </Text>
-                {selectedCategory !== aiSuggestion.category ? (
-                  <TouchableOpacity
-                    onPress={() => setSelectedCategory(aiSuggestion.category)}
-                  >
-                    <Text style={styles.aiApplyText}>{t("apply", { defaultValue: "Apply" })}</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-
           <View style={styles.receiptCard}>
             <Text style={styles.receiptTitle}>
-              {t("receiptOcrOptional", { defaultValue: "Receipt OCR text (optional)" })}
+              {t("quickEntrySmartTitle", {
+                defaultValue: "Smart quick entry (SMS / notification / receipt OCR)",
+              })}
             </Text>
             <TextInput
               style={styles.receiptInput}
-              placeholder={t("receiptOcrPlaceholder", {
-                defaultValue: "Paste receipt OCR text here to auto-fill details",
+              placeholder={t("quickEntrySmartPlaceholder", {
+                defaultValue:
+                  "Paste bank SMS, payment notification, or receipt OCR text",
               })}
               placeholderTextColor={colors.textLight}
               multiline
               numberOfLines={4}
-              value={receiptText}
-              onChangeText={setReceiptText}
+              value={smartEntryText}
+              onChangeText={setSmartEntryText}
             />
             <TouchableOpacity
-              style={[styles.receiptParseButton, isReceiptParsing && styles.saveButtonDisabled]}
-              onPress={handleParseReceiptText}
-              disabled={isReceiptParsing}
+              style={[styles.receiptParseButton, isSmartParsing && styles.saveButtonDisabled]}
+              onPress={handleSmartAutofill}
+              disabled={isSmartParsing}
             >
-              <Ionicons name="receipt-outline" size={16} color={colors.primary} />
+              <Ionicons name="flash-outline" size={16} color={colors.primary} />
               <Text style={styles.receiptParseButtonText}>
-                {isReceiptParsing
-                  ? t("parsing", { defaultValue: "Parsing..." })
-                  : t("parseReceiptText", { defaultValue: "Parse receipt text" })}
+                {isSmartParsing
+                  ? t("autofilling", { defaultValue: "Auto-filling..." })
+                  : t("autofillFromSmartEntry", {
+                      defaultValue: "Auto-fill from smart entry",
+                    })}
               </Text>
             </TouchableOpacity>
           </View>
@@ -619,31 +609,6 @@ const CreateScreen = () => {
             ))}
           </View>
 
-          {/* FESTIVAL TAG */}
-          <Text style={styles.sectionTitle}>
-            <Ionicons name="gift-outline" size={16} color={colors.text} /> {t("festivalOptional")}
-          </Text>
-          <View style={styles.categoryGrid}>
-            {FESTIVALS.map((fest) => (
-              <TouchableOpacity
-                key={fest}
-                style={[
-                  styles.categoryButton,
-                  selectedFestival === fest && styles.categoryButtonActive,
-                ]}
-                onPress={() => setSelectedFestival(fest)}
-              >
-                <Text
-                  style={[
-                    styles.categoryButtonText,
-                    selectedFestival === fest && styles.categoryButtonTextActive,
-                  ]}
-                >
-                  {getFestivalLabel(fest)}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
         </View>
       </KeyboardAwareScrollView>
 
@@ -693,7 +658,7 @@ const CreateScreen = () => {
         type="warning"
         title={t("unsupportedFileTitle", { defaultValue: "Unsupported file" })}
         message={t("unsupportedFileMessage", {
-          defaultValue: "Please select a CSV, XLS, or XLSX file.",
+          defaultValue: "Please select a CSV, XLS, XLSX, or PDF file.",
         })}
         primaryLabel={t("ok")}
         onPrimary={() => setUnsupportedFileAlertVisible(false)}

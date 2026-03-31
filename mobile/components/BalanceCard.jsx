@@ -107,16 +107,24 @@ export const BalanceCard = ({ summary, onSetBudget }) => {
                 backgroundColor: "#FEE2E2",
                 borderRadius: 8,
                 flexDirection: "row",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
-              <Ionicons name="warning" size={18} color={colors.expense} />
+              <Ionicons
+                name="warning"
+                size={18}
+                color={colors.expense}
+                style={{ marginTop: 1 }}
+              />
               <Text
                 style={{
                   marginLeft: 8,
                   fontSize: 12,
                   color: colors.expense,
                   fontWeight: "600",
+                  flex: 1,
+                  flexShrink: 1,
+                  lineHeight: 17,
                 }}
               >
                 {t("overBudget") || "You've exceeded your monthly budget!"}

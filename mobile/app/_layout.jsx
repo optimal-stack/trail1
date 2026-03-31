@@ -4,6 +4,7 @@ import { ClerkProvider } from "@clerk/clerk-expo";
 import { tokenCache } from "@clerk/clerk-expo/token-cache";
 import { StatusBar } from "expo-status-bar";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
+import { WalletProvider } from "../context/WalletContext";
 import "../i18n";
 
 const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -24,10 +25,12 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-        <SafeScreen>
-          <Slot />
-        </SafeScreen>
-        <AppStatusBar />
+        <WalletProvider>
+          <SafeScreen>
+            <Slot />
+          </SafeScreen>
+          <AppStatusBar />
+        </WalletProvider>
       </ClerkProvider>
     </ThemeProvider>
   );

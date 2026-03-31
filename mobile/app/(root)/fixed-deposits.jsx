@@ -52,6 +52,32 @@ function addMonths(dateValue, monthsToAdd) {
   return out;
 }
 
+function computeEmi(principal, annualRate, months) {
+  const p = Number(principal);
+  const annual = Number(annualRate);
+  const n = Number(months);
+
+  if (!Number.isFinite(p) || p <= 0) return null;
+  if (!Number.isFinite(annual) || annual < 0) return null;
+  if (!Number.isFinite(n) || n <= 0) return null;
+
+  const r = annual / 12 / 100;
+  const emi =
+    r === 0
+      ? p / n
+      : (p * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+
+  const totalPayment = emi * n;
+  const totalInterest = totalPayment - p;
+
+  return {
+    emi,
+    totalPayment,
+    totalInterest,
+    monthlyRate: annual / 12,
+  };
+}
+
 function statusPalette(colors, status, t) {
   if (status === "matured") {
     return {
@@ -99,6 +125,12 @@ export default function FixedDepositsScreen() {
   const [saveAlertMessage, setSaveAlertMessage] = useState("");
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [pendingDeleteFd, setPendingDeleteFd] = useState(null);
+  const [emiPrincipal, setEmiPrincipal] = useState("");
+  const [emiRate, setEmiRate] = useState("");
+  const [emiMonths, setEmiMonths] = useState("");
+  const [emiResult, setEmiResult] = useState(null);
+  const [emiAlertVisible, setEmiAlertVisible] = useState(false);
+  const [emiAlertMessage, setEmiAlertMessage] = useState("");
 
   const {
     dashboard,
@@ -287,6 +319,28 @@ export default function FixedDepositsScreen() {
     }
   };
 
+  const handleCalculateEmi = () => {
+    const result = computeEmi(emiPrincipal, emiRate, emiMonths);
+    if (!result) {
+      setEmiAlertMessage(
+        t("emiValidation", {
+          defaultValue: "Enter valid loan amount, annual interest rate, and tenure in months.",
+        }),
+      );
+      setEmiAlertVisible(true);
+      return;
+    }
+
+    setEmiResult(result);
+  };
+
+  const handleResetEmi = () => {
+    setEmiPrincipal("");
+    setEmiRate("");
+    setEmiMonths("");
+    setEmiResult(null);
+  };
+
   const summary = dashboard?.summary;
   const deposits = Array.isArray(dashboard?.deposits) ? dashboard.deposits : [];
 
@@ -438,6 +492,81 @@ export default function FixedDepositsScreen() {
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
         </View>
 
+        <View style={styles.emiCard}>
+          <Text style={styles.addCardTitle}>{t("emiCalculator", { defaultValue: "EMI Calculator" })}</Text>
+          <Text style={styles.emiHintText}>
+            {t("emiInlineHint", {
+              defaultValue: "Quickly estimate monthly EMI, total interest, and total payment.",
+            })}
+          </Text>
+
+          <TextInput
+            style={styles.input}
+            value={emiPrincipal}
+            onChangeText={setEmiPrincipal}
+            keyboardType="decimal-pad"
+            placeholder={t("loanAmount", { defaultValue: "Loan amount" })}
+            placeholderTextColor={colors.textLight}
+          />
+
+          <View style={styles.row}>
+            <TextInput
+              style={styles.input}
+              value={emiRate}
+              onChangeText={setEmiRate}
+              keyboardType="decimal-pad"
+              placeholder={t("annualInterestPercent", { defaultValue: "Annual interest %" })}
+              placeholderTextColor={colors.textLight}
+            />
+            <TextInput
+              style={styles.input}
+              value={emiMonths}
+              onChangeText={setEmiMonths}
+              keyboardType="number-pad"
+              placeholder={t("tenureMonths", { defaultValue: "Tenure (months)" })}
+              placeholderTextColor={colors.textLight}
+            />
+          </View>
+
+          <View style={styles.row}>
+            <TouchableOpacity style={[styles.addButton, styles.emiActionButton]} onPress={handleCalculateEmi}>
+              <Ionicons name="calculator-outline" size={16} color={colors.white} />
+              <Text style={styles.addButtonText}>{t("calculateEmi", { defaultValue: "Calculate EMI" })}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.secondaryButton, styles.emiActionButton]} onPress={handleResetEmi}>
+              <Ionicons name="refresh-outline" size={16} color={colors.text} />
+              <Text style={styles.secondaryButtonText}>{t("reset", { defaultValue: "Reset" })}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.emiResultGrid}>
+            <View style={styles.emiResultTile}>
+              <Text style={styles.summaryTileLabel}>{t("monthlyEmi", { defaultValue: "Monthly EMI" })}</Text>
+              <Text style={[styles.summaryTileValue, { color: colors.primary }]}>
+                {emiResult ? formatCurrency(emiResult.emi, i18n.language) : "--"}
+              </Text>
+            </View>
+            <View style={styles.emiResultTile}>
+              <Text style={styles.summaryTileLabel}>{t("totalInterest", { defaultValue: "Total interest" })}</Text>
+              <Text style={[styles.summaryTileValue, { color: colors.expense }]}>
+                {emiResult ? formatCurrency(emiResult.totalInterest, i18n.language) : "--"}
+              </Text>
+            </View>
+            <View style={styles.emiResultTile}>
+              <Text style={styles.summaryTileLabel}>{t("totalPayment", { defaultValue: "Total payment" })}</Text>
+              <Text style={styles.summaryTileValue}>
+                {emiResult ? formatCurrency(emiResult.totalPayment, i18n.language) : "--"}
+              </Text>
+            </View>
+            <View style={styles.emiResultTile}>
+              <Text style={styles.summaryTileLabel}>{t("effectiveMonthlyRate", { defaultValue: "Monthly rate" })}</Text>
+              <Text style={styles.summaryTileValue}>
+                {emiResult ? `${Number(emiResult.monthlyRate).toFixed(3)}%` : "--"}
+              </Text>
+            </View>
+          </View>
+        </View>
+
         <Text style={styles.sectionTitle}>{t("fdYourDeposits", { defaultValue: "Your deposits" })}</Text>
         {deposits.length === 0 ? (
           <Text style={styles.emptyText}>
@@ -576,6 +705,15 @@ export default function FixedDepositsScreen() {
           setDeleteConfirmVisible(false);
           setPendingDeleteFd(null);
         }}
+      />
+
+      <CustomAlert
+        visible={emiAlertVisible}
+        type="warning"
+        title={t("validation", { defaultValue: "Validation" })}
+        message={emiAlertMessage}
+        primaryLabel={t("ok", { defaultValue: "OK" })}
+        onPrimary={() => setEmiAlertVisible(false)}
       />
     </View>
   );

@@ -7,6 +7,7 @@ import { formatDate } from "../lib/utils";
 import { Swipeable } from "react-native-gesture-handler";
 import { useTranslation } from "react-i18next";
 import { formatCurrencyInr } from "../lib/localeFormat";
+import { formatTransferTitle } from "../lib/transferTitle";
 
 const CATEGORY_ICONS = {
   "Food & Drinks": "fast-food",
@@ -18,7 +19,12 @@ const CATEGORY_ICONS = {
   Other: "ellipsis-horizontal",
 };
 
-export const TransactionItem = ({ item, onDelete, onPress }) => {
+export const TransactionItem = ({
+  item,
+  onDelete,
+  onPress,
+  memberInitialsByUserId,
+}) => {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -28,6 +34,7 @@ export const TransactionItem = ({ item, onDelete, onPress }) => {
     ? t("credited", { defaultValue: "Credited" })
     : t("debited", { defaultValue: "Debited" });
   const iconName = CATEGORY_ICONS[item.category] || "pricetag-outline";
+  const displayTitle = formatTransferTitle(item.title, memberInitialsByUserId);
 
   return (
     <View key={item.id} style={styles.transactionCard}>
@@ -62,7 +69,7 @@ export const TransactionItem = ({ item, onDelete, onPress }) => {
 
             <View style={styles.transactionLeft}>
               <Text style={styles.transactionTitle} numberOfLines={1} ellipsizeMode="tail">
-                {item.title}
+                {displayTitle}
               </Text>
               <View style={styles.transactionMetaRow}>
                 <Text

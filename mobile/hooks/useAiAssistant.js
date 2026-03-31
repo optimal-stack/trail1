@@ -96,10 +96,35 @@ export const useAiAssistant = () => {
     }
   }, []);
 
+  const parseBankStatementPdf = useCallback(async (base64Pdf, fileName) => {
+    try {
+      const response = await fetch(`${API_URL}/ai/bank-statement-parse`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          base64_pdf: base64Pdf,
+          file_name: fileName || null,
+        }),
+      });
+
+      const data = await safeJson(response);
+      if (!response.ok) {
+        throw new Error(data?.message || "Bank statement PDF parsing failed");
+      }
+      return data;
+    } catch (error) {
+      console.error("parseBankStatementPdf failed:", error);
+      return null;
+    }
+  }, []);
+
   return {
     categorizeTransaction,
     categorizeTransactionsBatch,
     generateInsights,
     parseReceiptText,
+    parseBankStatementPdf,
   };
 };

@@ -10,7 +10,7 @@
 //
 // The server runs on port 5003 by default (check your backend .env file for PORT).
 // Update the IP address below with your current IP:
-const LOCAL_API_URL = "https://money-map-84sq.onrender.com/api";
+const LOCAL_API_URL = "https://money-map-backend-8j3q.onrender.com/api";
 
 const normalizeApiUrl = (rawUrl) => {
   const cleaned = (rawUrl || "").trim().replace(/\/+$/, "");
