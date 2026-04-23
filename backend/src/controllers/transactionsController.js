@@ -1,6 +1,10 @@
 import PDFDocument from "pdfkit";
 import crypto from "crypto";
 import { sql } from "../config/db.js";
+import {
+  ensurePersonalWallet,
+  getWalletIfMember,
+} from "../services/walletService.js";
 
 const ALLOWED_SOURCES = new Set([
   "manual",
@@ -43,6 +47,11 @@ function normalizeTransactionPayload(payload, options = {}) {
   const occurredAt = parseOptionalDate(payload?.occurred_at);
   const source = normalizeSource(payload?.source, fallbackSource);
   const userId = String(payload?.user_id || fallbackUserId || "").trim();
+  const walletIdRaw = payload?.wallet_id;
+  const walletId =
+    walletIdRaw === undefined || walletIdRaw === null || walletIdRaw === ""
+      ? null
+      : Number(walletIdRaw);
   const parsedAmount = Number(payload?.amount);
 
   if (!title || !category || !Number.isFinite(parsedAmount)) {
@@ -63,6 +72,7 @@ function normalizeTransactionPayload(payload, options = {}) {
     ok: true,
     value: {
       user_id: userId || null,
+      wallet_id: Number.isInteger(walletId) && walletId > 0 ? walletId : null,
       title,
       amount: parsedAmount,
       category,
@@ -76,6 +86,18 @@ function normalizeTransactionPayload(payload, options = {}) {
   };
 }
 
+async function resolveWalletForRequest(userId, walletId) {
+  if (walletId) {
+    const wallet = await getWalletIfMember(userId, walletId);
+    if (!wallet) {
+      return null;
+    }
+    return wallet;
+  }
+
+  return ensurePersonalWallet(userId);
+}
+
 function hashImportPayload(transactions) {
   const serialized = JSON.stringify(transactions);
   return crypto.createHash("sha256").update(serialized).digest("hex");
@@ -84,12 +106,36 @@ function hashImportPayload(transactions) {
 export async function getTransactionsByUserId(req, res) {
   try {
     const { userId } = req.params;
+    const walletId = req.query?.wallet_id ? Number(req.query.wallet_id) : null;
+    const limitParam = Number.parseInt(req.query?.limit, 10);
+    const limit = Number.isFinite(limitParam)
+      ? Math.min(Math.max(limitParam, 1), 500)
+      : 150;
+
+    if (walletId) {
+      const wallet = await getWalletIfMember(userId, walletId);
+      if (!wallet) {
+        return res.status(404).json({ message: "Wallet not found" });
+      }
+
+      const walletTransactions = await sql`
+        SELECT *
+        FROM transactions
+        WHERE wallet_id = ${wallet.id}
+          AND user_id = ${userId}
+        ORDER BY COALESCE(occurred_at, created_at) DESC, id DESC
+        LIMIT ${limit}
+      `;
+
+      return res.status(200).json(walletTransactions);
+    }
 
     const transactions = await sql`
         SELECT *
         FROM transactions
         WHERE user_id = ${userId}
         ORDER BY COALESCE(occurred_at, created_at) DESC, id DESC
+        LIMIT ${limit}
       `;
 
     res.status(200).json(transactions);
@@ -111,12 +157,22 @@ export async function createTransaction(req, res) {
     }
 
     const payload = normalized.value;
+    const wallet = await resolveWalletForRequest(
+      payload.user_id,
+      payload.wallet_id,
+    );
+    if (!wallet) {
+      return res
+        .status(403)
+        .json({ message: "You do not have access to this wallet" });
+    }
+    payload.wallet_id = wallet.id;
 
     if (payload.external_ref) {
       const existing = await sql`
         SELECT *
         FROM transactions
-        WHERE user_id = ${payload.user_id}
+        WHERE wallet_id = ${payload.wallet_id}
           AND external_ref = ${payload.external_ref}
         LIMIT 1
       `;
@@ -133,6 +189,8 @@ export async function createTransaction(req, res) {
     const transaction = await sql`
       INSERT INTO transactions(
         user_id,
+        wallet_id,
+        created_by,
         title,
         amount,
         category,
@@ -144,6 +202,8 @@ export async function createTransaction(req, res) {
         occurred_at
       )
       VALUES (
+        ${payload.user_id},
+        ${payload.wallet_id},
         ${payload.user_id},
         ${payload.title},
         ${payload.amount},
@@ -171,12 +231,20 @@ export async function createTransactionsBulk(req, res) {
     const userId = String(req.body?.user_id || "").trim();
     const idempotencyKey = String(req.body?.idempotency_key || "").trim();
     const source = normalizeSource(req.body?.source, "bulk");
+    const walletId = req.body?.wallet_id ? Number(req.body.wallet_id) : null;
     const inputTransactions = Array.isArray(req.body?.transactions)
       ? req.body.transactions
       : [];
 
     if (!userId) {
       return res.status(400).json({ message: "user_id is required" });
+    }
+
+    const wallet = await resolveWalletForRequest(userId, walletId);
+    if (!wallet) {
+      return res
+        .status(403)
+        .json({ message: "You do not have access to this wallet" });
     }
 
     if (inputTransactions.length === 0) {
@@ -244,7 +312,7 @@ export async function createTransactionsBulk(req, res) {
         const existing = await sql`
           SELECT id
           FROM transactions
-          WHERE user_id = ${payload.user_id}
+          WHERE wallet_id = ${wallet.id}
             AND external_ref = ${payload.external_ref}
           LIMIT 1
         `;
@@ -258,6 +326,8 @@ export async function createTransactionsBulk(req, res) {
       const created = await sql`
         INSERT INTO transactions(
           user_id,
+          wallet_id,
+          created_by,
           title,
           amount,
           category,
@@ -270,6 +340,8 @@ export async function createTransactionsBulk(req, res) {
         )
         VALUES (
           ${payload.user_id},
+          ${wallet.id},
+          ${userId},
           ${payload.title},
           ${payload.amount},
           ${payload.category},
@@ -439,6 +511,26 @@ export async function deleteTransaction(req, res) {
       return res.status(400).json({ message: "Invalid transaction ID" });
     }
 
+    const existing = await sql`
+      SELECT id, category
+      FROM transactions
+      WHERE id = ${id}
+      LIMIT 1
+    `;
+
+    if (existing.length === 0) {
+      return res.status(404).json({ message: "Transaction not found" });
+    }
+
+    const category = String(existing[0].category || "")
+      .trim()
+      .toLowerCase();
+    if (category === "transfer") {
+      return res.status(400).json({
+        message: "Transfer transactions cannot be deleted",
+      });
+    }
+
     const result = await sql`
       DELETE FROM transactions WHERE id = ${id} RETURNING *
     `;
@@ -457,9 +549,33 @@ export async function deleteTransaction(req, res) {
 export async function deleteAllTransactionsByUserId(req, res) {
   try {
     const { userId } = req.params;
+    const walletId = req.query?.wallet_id ? Number(req.query.wallet_id) : null;
+
+    if (walletId) {
+      const wallet = await getWalletIfMember(userId, walletId);
+      if (!wallet) {
+        return res.status(404).json({ message: "Wallet not found" });
+      }
+
+      const result = await sql`
+        DELETE FROM transactions
+        WHERE wallet_id = ${wallet.id}
+          AND user_id = ${userId}
+          AND LOWER(COALESCE(category, '')) <> 'transfer'
+        RETURNING id
+      `;
+
+      return res.status(200).json({
+        message: "All wallet transactions deleted successfully",
+        deletedCount: result.length,
+      });
+    }
 
     const result = await sql`
-      DELETE FROM transactions WHERE user_id = ${userId} RETURNING id
+      DELETE FROM transactions
+      WHERE user_id = ${userId}
+        AND LOWER(COALESCE(category, '')) <> 'transfer'
+      RETURNING id
     `;
 
     res.status(200).json({
@@ -475,6 +591,62 @@ export async function deleteAllTransactionsByUserId(req, res) {
 export async function getSummaryByUserId(req, res) {
   try {
     const { userId } = req.params;
+    const walletId = req.query?.wallet_id ? Number(req.query.wallet_id) : null;
+
+    if (walletId) {
+      const wallet = await getWalletIfMember(userId, walletId);
+      if (!wallet) {
+        return res.status(404).json({ message: "Wallet not found" });
+      }
+
+      const balanceResult = await sql`
+        SELECT COALESCE(SUM(amount), 0) as balance FROM transactions WHERE wallet_id = ${wallet.id}
+      `;
+
+      const incomeResult = await sql`
+        SELECT COALESCE(SUM(amount), 0) as income FROM transactions
+        WHERE wallet_id = ${wallet.id}
+          AND amount > 0
+          AND LOWER(COALESCE(category, '')) <> 'transfer'
+      `;
+
+      const expensesResult = await sql`
+        SELECT COALESCE(SUM(amount), 0) as expenses FROM transactions
+        WHERE wallet_id = ${wallet.id}
+          AND amount < 0
+          AND LOWER(COALESCE(category, '')) <> 'transfer'
+      `;
+
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1;
+      const startDate = `${currentYear}-${String(currentMonth).padStart(2, "0")}-01`;
+      const lastDay = new Date(currentYear, currentMonth, 0).getDate();
+      const endDate = `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+
+      const monthlySpendingResult = await sql`
+        SELECT COALESCE(SUM(ABS(amount)), 0) as monthly_spending
+        FROM transactions
+        WHERE wallet_id = ${wallet.id}
+          AND amount < 0
+          AND LOWER(COALESCE(category, '')) <> 'transfer'
+          AND created_at >= ${startDate}
+          AND created_at <= ${endDate}
+      `;
+
+      const monthlySpending =
+        parseFloat(monthlySpendingResult[0].monthly_spending) || 0;
+
+      return res.status(200).json({
+        balance: balanceResult[0].balance,
+        income: incomeResult[0].income,
+        expenses: expensesResult[0].expenses,
+        monthly_budget: 0,
+        monthly_spending: monthlySpending,
+        is_over_budget: false,
+        remaining_budget: 0,
+      });
+    }
 
     const balanceResult = await sql`
       SELECT COALESCE(SUM(amount), 0) as balance FROM transactions WHERE user_id = ${userId}
@@ -482,12 +654,16 @@ export async function getSummaryByUserId(req, res) {
 
     const incomeResult = await sql`
       SELECT COALESCE(SUM(amount), 0) as income FROM transactions
-      WHERE user_id = ${userId} AND amount > 0
+      WHERE user_id = ${userId}
+        AND amount > 0
+        AND LOWER(COALESCE(category, '')) <> 'transfer'
     `;
 
     const expensesResult = await sql`
       SELECT COALESCE(SUM(amount), 0) as expenses FROM transactions
-      WHERE user_id = ${userId} AND amount < 0
+      WHERE user_id = ${userId}
+        AND amount < 0
+        AND LOWER(COALESCE(category, '')) <> 'transfer'
     `;
 
     // Get current month spending and budget
@@ -510,6 +686,7 @@ export async function getSummaryByUserId(req, res) {
       FROM transactions
       WHERE user_id = ${userId}
         AND amount < 0
+        AND LOWER(COALESCE(category, '')) <> 'transfer'
         AND created_at >= ${startDate}
         AND created_at <= ${endDate}
     `;
@@ -541,6 +718,7 @@ export async function getSummaryByUserId(req, res) {
 export async function exportTransactionsPdf(req, res) {
   try {
     const { userId } = req.params;
+    const walletId = req.query?.wallet_id ? Number(req.query.wallet_id) : null;
     const limitParam = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(limitParam)
       ? Math.min(Math.max(limitParam, 1), 200)
@@ -549,13 +727,29 @@ export async function exportTransactionsPdf(req, res) {
       typeof req.query.email === "string" ? req.query.email.trim() : "";
     const userEmail = rawEmail || "Not provided";
 
-    const transactions = await sql`
-      SELECT id, title, amount, category, festival, created_at
-      FROM transactions
-      WHERE user_id = ${userId}
-      ORDER BY created_at DESC
-      LIMIT ${limit}
-    `;
+    let transactions;
+    if (walletId) {
+      const wallet = await getWalletIfMember(userId, walletId);
+      if (!wallet) {
+        return res.status(404).json({ message: "Wallet not found" });
+      }
+
+      transactions = await sql`
+        SELECT id, title, amount, category, festival, created_at
+        FROM transactions
+        WHERE wallet_id = ${wallet.id}
+        ORDER BY created_at DESC
+        LIMIT ${limit}
+      `;
+    } else {
+      transactions = await sql`
+        SELECT id, title, amount, category, festival, created_at
+        FROM transactions
+        WHERE user_id = ${userId}
+        ORDER BY created_at DESC
+        LIMIT ${limit}
+      `;
+    }
 
     if (transactions.length === 0) {
       return res

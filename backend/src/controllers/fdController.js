@@ -3,8 +3,6 @@ import {
   createFixedDeposit,
   deleteFixedDeposit,
   getFdDashboard,
-  getFdRateComparison,
-  getFdRecommendations,
   listFdRateOffers,
   listFixedDeposits,
   updateFixedDeposit,
@@ -127,36 +125,6 @@ export async function postRateOffer(req, res) {
       return res.status(400).json({ message: error.message });
     }
     console.log("Error creating FD rate offer", error);
-    res.status(500).json({ message: "Internal server error" });
-  }
-}
-
-export async function getRateComparison(req, res) {
-  try {
-    const { userId, fdId } = req.params;
-    const comparison = await getFdRateComparison(userId, fdId);
-    if (!comparison) {
-      return res.status(404).json({ message: "Fixed deposit not found" });
-    }
-
-    res.status(200).json(comparison);
-  } catch (error) {
-    console.log("Error getting FD rate comparison", error);
-    res.status(500).json({ message: "Internal server error" });
-  }
-}
-
-export async function getRecommendations(req, res) {
-  try {
-    const { userId, fdId } = req.params;
-    const recommendations = await getFdRecommendations(userId, fdId);
-    if (!recommendations) {
-      return res.status(404).json({ message: "Fixed deposit not found" });
-    }
-
-    res.status(200).json(recommendations);
-  } catch (error) {
-    console.log("Error getting FD recommendations", error);
     res.status(500).json({ message: "Internal server error" });
   }
 }

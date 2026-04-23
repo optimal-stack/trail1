@@ -7,8 +7,10 @@ import rateLimiter from "./middleware/rateLimiter.js";
 import transactionsRoute from "./routes/transactionsRoute.js";
 import analyticsRoute from "./routes/analyticsRoute.js";
 import budgetRoute from "./routes/budgetRoute.js";
-import aiRoute from "./routes/aiRoute.js";
 import fdRoute from "./routes/fdRoute.js";
+import goalsRoute from "./routes/goalsRoute.js";
+import billsRoute from "./routes/billsRoute.js";
+import walletsRoute from "./routes/walletsRoute.js";
 import job from "./config/cron.js";
 
 dotenv.config();
@@ -37,8 +39,10 @@ app.get("/api/health", (req, res) => {
 app.use("/api/transactions", transactionsRoute);
 app.use("/api/analytics", analyticsRoute);
 app.use("/api/budget", budgetRoute);
-app.use("/api/ai", aiRoute);
 app.use("/api/fd", fdRoute);
+app.use("/api/goals", goalsRoute);
+app.use("/api/bills", billsRoute);
+app.use("/api/wallets", walletsRoute);
 
 initDB()
   .then(() => {
